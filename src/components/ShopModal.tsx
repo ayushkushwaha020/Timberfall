@@ -1,0 +1,286 @@
+import React, { useRef } from 'react';
+import {
+  BEAVER_CREW_COST,
+  CREW_UPGRADES,
+  getUpgradeCost,
+  TOOLS,
+  UPGRADES,
+} from '../data/gameData';
+import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
+import { CrewUpgradeId, GameStatsSnapshot, ToolId, UpgradeId } from '../types/game';
+import { Axe, Bot, Check, Lock, ShoppingBag, Wrench, X } from 'lucide-react';
+
+interface ShopModalProps {
+  stats: GameStatsSnapshot;
+  onClose: () => void;
+  onBuyOrEquipTool: (id: ToolId) => void;
+  onBuyUpgrade: (id: UpgradeId) => void;
+  onBuyBeaverCrew: () => void;
+  onBuyCrewUpgrade: (id: CrewUpgradeId) => void;
+}
+
+export const ShopModal: React.FC<ShopModalProps> = ({
+  stats,
+  onClose,
+  onBuyOrEquipTool,
+  onBuyUpgrade,
+  onBuyBeaverCrew,
+  onBuyCrewUpgrade,
+}) => {
+  const modalRef = useRef<HTMLDivElement>(null);
+  useModalFocusTrap(modalRef, true);
+
+  return (
+    <div
+      ref={modalRef}
+      tabIndex={-1}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="timber-shop-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-2 backdrop-blur-sm sm:p-4"
+    >
+      <div className="flex max-h-[88dvh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-amber-500/30 bg-stone-950/95 shadow-2xl">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-800 bg-stone-900/80 px-4 py-3 sm:px-6 sm:py-4">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400">
+              <ShoppingBag className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <h2 id="timber-shop-title" className="text-base font-bold text-stone-100 sm:text-lg">
+                Sawmill Outfitter &amp; Crew
+              </h2>
+              <p className="text-xs text-stone-400">
+                Ridge {stats.currentZone}/{stats.totalZones} • Expands on clear ($
+                {stats.zoneUnlockCost}){!stats.isTouchDevice ? ' • Esc / B to close' : ''}
+              </p>
+            </div>
+          </div>
+
+          <div className="ml-auto flex items-center gap-3">
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-right sm:px-4">
+              <div className="text-[10px] font-medium uppercase tracking-wider text-emerald-300">
+                Available Cash
+              </div>
+              <div className="text-base font-bold text-emerald-400 sm:text-lg">
+                ${stats.cash.toFixed(2)}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close Shop"
+              className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg p-2 text-stone-400 transition hover:bg-stone-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+        </div>
+
+        <div className="touch-pan-y grid flex-1 grid-cols-1 gap-6 overflow-y-auto p-4 sm:p-6 lg:grid-cols-2">
+          <div>
+            <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-amber-400">
+              <Axe className="h-4 w-4" />
+              Axes &amp; Chainsaws
+            </div>
+            <div className="space-y-2.5">
+              {TOOLS.map((t) => {
+                const owned = stats.unlockedTools.includes(t.id);
+                const equipped = stats.equippedTool === t.id;
+                const canAfford = stats.cash >= t.cost;
+                return (
+                  <div
+                    key={t.id}
+                    className={`flex items-center justify-between gap-3 rounded-xl border p-3.5 ${
+                      equipped
+                        ? 'border-amber-400/70 bg-amber-500/10'
+                        : 'border-stone-800 bg-stone-900/60'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="inline-block h-2.5 w-2.5 rounded-full"
+                          style={{ backgroundColor: t.color }}
+                        />
+                        <span className="font-semibold text-stone-100">{t.name}</span>
+                      </div>
+                      <p className="mt-0.5 text-xs text-stone-400">{t.tagline}</p>
+                      <div className="mt-1.5 flex flex-wrap gap-3 text-[11px] text-stone-300">
+                        <span>{t.chopPower.toFixed(1)} pow</span>
+                        <span>•</span>
+                        <span>{t.chopRadius.toFixed(1)}m reach</span>
+                        <span>•</span>
+                        <span>{t.moveSpeed.toFixed(1)} m/s</span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onBuyOrEquipTool(t.id)}
+                      disabled={!owned && !canAfford}
+                      className={`min-h-[44px] shrink-0 rounded-lg px-3.5 py-2 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                        equipped
+                          ? 'border border-amber-400/40 bg-amber-500/20 text-amber-300 cursor-default'
+                          : owned
+                            ? 'bg-stone-700 text-white hover:bg-stone-600'
+                            : canAfford
+                              ? 'bg-emerald-500 text-stone-950 hover:bg-emerald-400'
+                              : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                      }`}
+                    >
+                      {equipped ? (
+                        <span className="flex items-center gap-1">
+                          <Check className="h-3.5 w-3.5" /> Active
+                        </span>
+                      ) : owned ? (
+                        'Equip'
+                      ) : (
+                        <span className="flex items-center gap-1">
+                          {!canAfford && <Lock className="h-3 w-3" />}
+                          ${t.cost.toLocaleString()}
+                        </span>
+                      )}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="space-y-6">
+            <div>
+              <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-lime-400">
+                <Wrench className="h-4 w-4" />
+                Logger Gear Upgrades
+              </div>
+              <div className="space-y-2.5">
+                {UPGRADES.map((up) => {
+                  const lvl = stats.upgrades[up.id] || 0;
+                  const isMax = lvl >= up.maxLevel;
+                  const cost = getUpgradeCost(up, lvl);
+                  const canAfford = stats.cash >= cost && !isMax;
+                  return (
+                    <div
+                      key={up.id}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-stone-800 bg-stone-900/60 p-3.5"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold text-stone-100">{up.name}</span>
+                          <span className="rounded bg-stone-800 px-2 py-0.5 text-[11px] text-amber-300">
+                            Lv {lvl}/{up.maxLevel}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-xs text-stone-400">{up.description}</p>
+                        <div className="mt-1 text-[11px] text-lime-300">
+                          Current: <span className="font-semibold">{up.unitLabel(lvl)}</span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onBuyUpgrade(up.id)}
+                        disabled={!canAfford}
+                        className={`min-h-[44px] shrink-0 rounded-lg px-3.5 py-2 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                          isMax
+                            ? 'border border-amber-500/30 bg-stone-800 text-amber-400 cursor-default'
+                            : canAfford
+                              ? 'bg-amber-500 text-stone-950 hover:bg-amber-400'
+                              : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                        }`}
+                      >
+                        {isMax ? 'MAXED' : `$${cost.toLocaleString()}`}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-cyan-400">
+                <Bot className="h-4 w-4" />
+                Beaver Log-Driving Crew
+              </div>
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-cyan-500/40 bg-cyan-950/20 p-3.5">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-stone-100">Beaver Timber Crew</span>
+                      {stats.hasBeaverCrew && (
+                        <span className="rounded bg-cyan-500/20 px-2 py-0.5 text-[11px] text-cyan-300">
+                          Active ({stats.crewCycles} cycles)
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-0.5 text-xs text-stone-300">
+                      Shuttles logs from your sling to the Sawmill and pays a Dam Bonus every 2
+                      deliveries.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onBuyBeaverCrew}
+                    disabled={stats.hasBeaverCrew || stats.cash < BEAVER_CREW_COST}
+                    className={`min-h-[44px] shrink-0 rounded-lg px-3.5 py-2 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                      stats.hasBeaverCrew
+                        ? 'border border-cyan-400/40 bg-cyan-500/20 text-cyan-300 cursor-default'
+                        : stats.cash >= BEAVER_CREW_COST
+                          ? 'bg-emerald-500 text-stone-950 hover:bg-emerald-400'
+                          : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                    }`}
+                  >
+                    {stats.hasBeaverCrew ? 'HIRED' : `$${BEAVER_CREW_COST}`}
+                  </button>
+                </div>
+
+                {CREW_UPGRADES.map((up) => {
+                  const lvl = stats.crewUpgrades[up.id] || 0;
+                  const isMax = lvl >= up.maxLevel;
+                  const cost = getUpgradeCost(up, lvl);
+                  const canAfford = stats.hasBeaverCrew && stats.cash >= cost && !isMax;
+                  return (
+                    <div
+                      key={up.id}
+                      className={`flex items-center justify-between gap-3 rounded-xl border border-stone-800 bg-stone-900/60 p-3.5 ${
+                        !stats.hasBeaverCrew ? 'opacity-55' : ''
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold text-stone-100">{up.name}</span>
+                          <span className="rounded bg-stone-800 px-2 py-0.5 text-[11px] text-cyan-300">
+                            Lv {lvl}/{up.maxLevel}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-xs text-stone-400">{up.description}</p>
+                        <div className="mt-1 text-[11px] text-cyan-300">
+                          Current: <span className="font-semibold">{up.unitLabel(lvl)}</span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onBuyCrewUpgrade(up.id)}
+                        disabled={!canAfford}
+                        className={`min-h-[44px] shrink-0 rounded-lg px-3.5 py-2 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                          isMax
+                            ? 'border border-amber-500/30 bg-stone-800 text-amber-400 cursor-default'
+                            : canAfford
+                              ? 'bg-cyan-500 text-stone-950 hover:bg-cyan-400'
+                              : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                        }`}
+                      >
+                        {isMax ? 'MAXED' : !stats.hasBeaverCrew ? 'Locked' : `$${cost.toLocaleString()}`}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

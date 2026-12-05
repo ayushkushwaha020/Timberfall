@@ -1,0 +1,2318 @@
+import * as THREE from 'three';
+import { soundEngine } from '../audio/soundEngine';
+import {
+  BEAVER_CREW_COST,
+  CREW_UPGRADE_MAP,
+  getUpgradeCost,
+  getZoneUnlockCost,
+  SAVE_KEY,
+  SKILL_MAP,
+  TOOL_MAP,
+  TOTAL_ZONES,
+  UPGRADE_MAP,
+  xpNeededForLevel,
+} from '../data/gameData';
+import {
+  CrewUpgradeId,
+  GameStatsSnapshot,
+  PovMode,
+  RelicInstance,
+  ToastItem,
+  ToolId,
+  UpgradeId,
+} from '../types/game';
+import { BeaverCrew, CrewState } from './BeaverCrew';
+import {
+  ForestField,
+  generateRelics,
+  getVisibleZones,
+  getZoneBounds,
+  RIVER_HALF_WIDTH,
+  SAWMILL_INTERACT_RADIUS,
+  SAWMILL_POS,
+  ZoneForestData,
+} from './forestField';
+import { buildForestEnvironment, ForestEnvironmentProps, LumberjackRig } from './lumberProps';
+import { createRiverWaterTexture } from './proceduralTextures';
+
+interface SaveState {
+  version: number;
+  cash: number;
+  totalEarned: number;
+  totalLogsDelivered: number;
+  carriedLogs: number;
+  currentZone: number;
+  pendingZoneUnlock: boolean;
+  allZonesCleared: boolean;
+  level: number;
+  xp: number;
+  skillPoints: number;
+  equippedTool: ToolId;
+  unlockedTools: ToolId[];
+  upgrades: Record<UpgradeId, number>;
+  hasBeaverCrew: boolean;
+  crewUpgrades: Record<CrewUpgradeId, number>;
+  crewCycles: number;
+  crewState: CrewState;
+  crewCarryLogs: number;
+  crewTripsInCycle: number;
+  crewCarriedInCycle: number;
+  skills: Record<string, number>;
+  foundRelicIds: string[];
+  revealedRelicIds: string[];
+  bestDominoChain: number;
+  zoneHp: Record<number, number[]>;
+}
+
+interface FallingTreeAnim {
+  x: number;
+  z: number;
+  scale: number;
+  dirX: number;
+  dirZ: number;
+  progress: number;
+  logsYield: number;
+  valueMult: number;
+}
+
+interface TimberLog {
+  active: boolean;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vz: number;
+  yaw: number;
+  valueMult: number;
+  dominoMult: number;
+}
+
+interface ChipParticle {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  life: number;
+  maxLife: number;
+  colorHex: number;
+}
+
+interface RenderedZoneSlot {
+  trunkMesh: THREE.InstancedMesh;
+  crownMesh: THREE.InstancedMesh;
+}
+
+function disposeObjectTree(root: THREE.Object3D) {
+  const geos = new Set<THREE.BufferGeometry>();
+  const mats = new Set<THREE.Material>();
+  root.traverse((obj) => {
+    if (obj instanceof THREE.InstancedMesh) obj.dispose();
+    if (obj instanceof THREE.Mesh || obj instanceof THREE.Points) {
+      if (obj.geometry) geos.add(obj.geometry);
+      if (Array.isArray(obj.material)) obj.material.forEach((m) => mats.add(m));
+      else if (obj.material) mats.add(obj.material);
+    }
+  });
+  geos.forEach((g) => g.dispose());
+  mats.forEach((m) => m.dispose());
+}
+
+export class TimberfallScene {
+  private container: HTMLElement;
+  private renderer: THREE.WebGLRenderer;
+  private scene: THREE.Scene;
+  private camera: THREE.PerspectiveCamera;
+  private animFrameId = 0;
+  private clock = new THREE.Clock();
+
+  private readonly isTouchDevice =
+    typeof window !== 'undefined' &&
+    (window.matchMedia?.('(pointer: coarse)').matches ||
+      ('ontouchstart' in window && window.innerWidth < 1024));
+  private readonly isLowPowerMobile =
+    typeof window !== 'undefined' && (window.innerWidth < 768 || this.isTouchDevice);
+
+  // World & Data
+  private field: ForestField;
+  private currentZone = 1;
+  private pendingZoneUnlock = false;
+  private allZonesCleared = false;
+  private relics: RelicInstance[] = [];
+  private relicMeshes = new Map<string, { group: THREE.Group; beacon: THREE.Mesh }>();
+  private envProps!: ForestEnvironmentProps;
+  private boundaryGroup = new THREE.Group();
+  private groundMesh!: THREE.Mesh;
+  private riverMesh!: THREE.Mesh;
+  private riverMat!: THREE.MeshPhongMaterial | THREE.MeshLambertMaterial;
+  private riverTex!: THREE.CanvasTexture;
+  private skyMesh!: THREE.Mesh;
+  private sunLight!: THREE.DirectionalLight;
+
+  // Shared tree assets + 3-zone render window
+  private trunkGeo!: THREE.BufferGeometry;
+  private crownGeo!: THREE.BufferGeometry;
+  private trunkMat!: THREE.MeshLambertMaterial;
+  private crownMat!: THREE.MeshLambertMaterial;
+  private renderedZones = new Map<number, RenderedZoneSlot>();
+  private windUniforms = { uTime: { value: 0 } };
+  private dummy = new THREE.Object3D();
+
+  // Falling trees & River Logs
+  private fallingTrees: FallingTreeAnim[] = [];
+  private fallingTrunkMesh!: THREE.InstancedMesh;
+  private fallingCrownMesh!: THREE.InstancedMesh;
+  private readonly MAX_FALLING = 48;
+
+  private logs: TimberLog[] = [];
+  private logMesh!: THREE.InstancedMesh;
+  private readonly MAX_LOGS = 120;
+
+  // Particles
+  private particles: ChipParticle[] = [];
+  private particleCount = 0;
+  private particleMesh!: THREE.InstancedMesh;
+  private readonly MAX_PARTICLES = 180;
+
+  // Scratch vectors
+  private readonly _fwd = new THREE.Vector3();
+  private readonly _right = new THREE.Vector3();
+  private readonly _move = new THREE.Vector3();
+  private readonly _desiredPos = new THREE.Vector3();
+  private readonly _desiredLook = new THREE.Vector3();
+  private readonly _pColor = new THREE.Color();
+
+  // Player, Crew & Camera
+  private playerRig = new LumberjackRig();
+  private crew = new BeaverCrew();
+  private povMode: PovMode = 'third';
+  private playerPos = new THREE.Vector3(-8.5, 0, 6);
+  private camYaw = Math.PI * 0.15;
+  private camPitch = -0.24;
+  private playerYaw = Math.PI * 0.15;
+  private camPosSmooth = new THREE.Vector3(-8.5, 5.0, 14);
+  private camLookSmooth = new THREE.Vector3(-8.5, 1.0, 6);
+
+  // Inputs & Lifecycle
+  private keys = new Set<string>();
+  private pointerLocked = false;
+  private touchPlayActive = false;
+  private modalOpen = false;
+  private contextLost = false;
+  private isChoppingInput = false;
+  private autoChop = false;
+  private dragOrbitActive = false;
+  private touchMoveX = 0;
+  private touchMoveY = 0;
+  private touchBoost = false;
+  private touchChopping = false;
+  private verticalVel = 0;
+  private grounded = true;
+  private isMovingNow = false;
+  private isBoostingNow = false;
+  private isChoppingNow = false;
+  private hasInteracted = false;
+
+  // Economy & Progression
+  private cash = 0;
+  private totalEarned = 0;
+  private totalLogsDelivered = 0;
+  private carriedLogs = 0;
+  private level = 1;
+  private xp = 0;
+  private skillPoints = 0;
+  private equippedTool: ToolId = 'hatchet';
+  private unlockedTools: Set<ToolId> = new Set(['hatchet']);
+  private upgrades: Record<UpgradeId, number> = {
+    edge: 0,
+    reach: 0,
+    carry: 0,
+    bounty: 0,
+    boots: 0,
+  };
+  private hasBeaverCrew = false;
+  private crewUpgrades: Record<CrewUpgradeId, number> = {
+    crewSpeed: 0,
+    crewStrength: 0,
+    crewBonus: 0,
+  };
+  private skills: Record<string, number> = {};
+  private foundRelicIds = new Set<string>();
+
+  // Timers & Combos
+  private surgeActive = 0;
+  private surgeCooldown = 0;
+  private coopAccum = 0;
+  private dominoCombo = 0;
+  private dominoTimer = 0;
+  private bestDominoChain = 1;
+  private lastShadowX = Number.NaN;
+  private lastShadowZ = Number.NaN;
+  private saveTimer = 0;
+  private uiSyncTimer = 0;
+  private relicCheckTimer = 0;
+  private mobileFrameAccum = 0;
+  private clearedPctCache = 0;
+  private lastEmittedActive = false;
+  private lastQuotaToastAt = 0;
+  private resizeObserver: ResizeObserver | null = null;
+
+  private readonly _rigOpts = {
+    speedNorm: 0,
+    isChopping: false,
+    carriedLogs: 0,
+    reachRadius: 2.3,
+    surgeActive: false,
+    firstPerson: false,
+  };
+
+  private readonly _crewOpts = {
+    enabled: false,
+    speed: 6.5,
+    perTripLogs: 1,
+    playerX: 0,
+    playerZ: 0,
+    carriedLogs: 0,
+    onPickupFromPlayer: (req: number) => {
+      const take = Math.min(this.carriedLogs, req);
+      this.carriedLogs = Math.max(0, this.carriedLogs - take);
+      return take;
+    },
+    onDeliverToMill: (logs: number) => {
+      const earned = logs * this.getEffectiveLogValue();
+      this.cash += earned;
+      this.totalEarned += earned;
+      this.totalLogsDelivered += logs;
+      this.grantXp(logs * 4.5);
+      soundEngine.playSawmillCash();
+      this.checkZoneCompletion();
+    },
+    onCycleBonus: () => {
+      const bonus = 25 + (this.crewUpgrades.crewBonus || 0) * 18;
+      this.cash += bonus;
+      this.totalEarned += bonus;
+      this.grantXp(16);
+      soundEngine.playRelic();
+      this.onToast({
+        title: 'Beaver Dam Bonus!',
+        subtitle: `2-trip timber haul complete • +$${bonus}`,
+        tone: 'cyan',
+      });
+      this.checkZoneCompletion();
+    },
+  };
+
+  private onStatsUpdate: (stats: GameStatsSnapshot) => void;
+  private onToast: (toast: Omit<ToastItem, 'id'>) => void;
+  private onOpenModal: (modal: 'shop' | 'journal' | null) => void;
+  private onToggleMute?: () => void;
+  private onContextLostChange?: (lost: boolean) => void;
+
+  constructor(
+    container: HTMLElement,
+    callbacks: {
+      onStatsUpdate: (stats: GameStatsSnapshot) => void;
+      onToast: (toast: Omit<ToastItem, 'id'>) => void;
+      onOpenModal: (modal: 'shop' | 'journal' | null) => void;
+      onToggleMute?: () => void;
+      onContextLostChange?: (lost: boolean) => void;
+    },
+  ) {
+    this.container = container;
+    this.onStatsUpdate = callbacks.onStatsUpdate;
+    this.onToast = callbacks.onToast;
+    this.onOpenModal = callbacks.onOpenModal;
+    this.onToggleMute = callbacks.onToggleMute;
+    this.onContextLostChange = callbacks.onContextLostChange;
+
+    const saved = this.loadSave();
+    let revealedIds: string[] = [];
+    if (saved) {
+      this.cash = saved.cash;
+      this.totalEarned = saved.totalEarned;
+      this.totalLogsDelivered = saved.totalLogsDelivered;
+      this.carriedLogs = saved.carriedLogs;
+      this.currentZone = saved.currentZone;
+      this.pendingZoneUnlock = saved.pendingZoneUnlock;
+      this.allZonesCleared = saved.allZonesCleared;
+      this.level = saved.level;
+      this.xp = saved.xp;
+      this.skillPoints = saved.skillPoints;
+      this.equippedTool = saved.equippedTool;
+      this.unlockedTools = new Set(saved.unlockedTools);
+      this.upgrades = saved.upgrades;
+      this.hasBeaverCrew = saved.hasBeaverCrew;
+      this.crewUpgrades = saved.crewUpgrades;
+      this.crew.restoreState(
+        saved.crewState,
+        saved.crewCarryLogs,
+        saved.crewTripsInCycle,
+        saved.crewCycles,
+        saved.crewCarriedInCycle,
+      );
+      this.skills = saved.skills;
+      this.foundRelicIds = new Set(saved.foundRelicIds);
+      revealedIds = saved.revealedRelicIds;
+      this.bestDominoChain = saved.bestDominoChain;
+      this.field = new ForestField(saved.zoneHp);
+    } else {
+      this.field = new ForestField();
+    }
+
+    this.relics = generateRelics(Array.from(this.foundRelicIds), revealedIds, this.field);
+    this.clearedPctCache = this.field.getZoneClearedPct(this.currentZone);
+
+    const w = container.clientWidth || window.innerWidth || 360;
+    const h = container.clientHeight || window.innerHeight || 640;
+
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: !this.isLowPowerMobile,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setPixelRatio(
+      Math.min(window.devicePixelRatio || 1, this.isLowPowerMobile ? 1.15 : 1.5),
+    );
+    this.renderer.setSize(w, h);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
+    container.appendChild(this.renderer.domElement);
+
+    this.scene = new THREE.Scene();
+    this.scene.fog = new THREE.FogExp2(0x93c5fd, 0.0034);
+
+    this.camera = new THREE.PerspectiveCamera(64, w / h, 0.2, 560);
+    this.camera.rotation.order = 'YXZ';
+    this.scene.add(this.camera);
+
+    this.buildSkyLightsGroundAndRiver();
+    this.envProps = buildForestEnvironment(this.scene);
+    this.initTreeAndLogAssets();
+    this.clearCompletedZonesUpTo(this.allZonesCleared ? TOTAL_ZONES : this.currentZone - 1);
+    this.syncRenderedZones();
+    this.rebuildZoneMarkers();
+    this.buildRelicMeshes();
+    this.buildParticlePool();
+
+    this.playerRig.setTool(this.equippedTool);
+    this.playerRig.root.position.copy(this.playerPos);
+    this.scene.add(this.playerRig.root);
+    this.scene.add(this.crew.root);
+    this.scene.add(this.boundaryGroup);
+
+    this.bindEvents();
+    this.checkZoneCompletion();
+    this.emitStats();
+    this.animate();
+  }
+
+  private sanitizeFinite(val: unknown, fallback: number, min = 0, max = 1e12): number {
+    if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
+    return Math.max(min, Math.min(max, val));
+  }
+
+  private loadSave(): SaveState | null {
+    try {
+      const raw = localStorage.getItem(SAVE_KEY);
+      if (!raw) return null;
+      const p = JSON.parse(raw) as Record<string, unknown>;
+      if (!p || typeof p !== 'object' || Array.isArray(p)) return null;
+
+      const equippedTool: ToolId =
+        typeof p.equippedTool === 'string' &&
+        Object.prototype.hasOwnProperty.call(TOOL_MAP, p.equippedTool)
+          ? (p.equippedTool as ToolId)
+          : 'hatchet';
+
+      const unlockedSet = new Set<ToolId>(['hatchet', equippedTool]);
+      if (Array.isArray(p.unlockedTools)) {
+        for (const t of p.unlockedTools) {
+          if (typeof t === 'string' && Object.prototype.hasOwnProperty.call(TOOL_MAP, t)) {
+            unlockedSet.add(t as ToolId);
+          }
+        }
+      }
+
+      const upgrades: Record<UpgradeId, number> = {
+        edge: 0,
+        reach: 0,
+        carry: 0,
+        bounty: 0,
+        boots: 0,
+      };
+      if (p.upgrades && typeof p.upgrades === 'object') {
+        const rawU = p.upgrades as Record<string, unknown>;
+        for (const id of Object.keys(upgrades) as UpgradeId[]) {
+          upgrades[id] = Math.floor(this.sanitizeFinite(rawU[id], 0, 0, UPGRADE_MAP[id].maxLevel));
+        }
+      }
+
+      const crewUpgrades: Record<CrewUpgradeId, number> = {
+        crewSpeed: 0,
+        crewStrength: 0,
+        crewBonus: 0,
+      };
+      if (p.crewUpgrades && typeof p.crewUpgrades === 'object') {
+        const rawC = p.crewUpgrades as Record<string, unknown>;
+        for (const id of Object.keys(crewUpgrades) as CrewUpgradeId[]) {
+          crewUpgrades[id] = Math.floor(
+            this.sanitizeFinite(rawC[id], 0, 0, CREW_UPGRADE_MAP[id].maxLevel),
+          );
+        }
+      }
+
+      const skills: Record<string, number> = {};
+      if (p.skills && typeof p.skills === 'object') {
+        const rawS = p.skills as Record<string, unknown>;
+        for (const id of Object.keys(SKILL_MAP)) {
+          if (Object.prototype.hasOwnProperty.call(rawS, id)) {
+            const rank = Math.floor(this.sanitizeFinite(rawS[id], 0, 0, SKILL_MAP[id].maxRank));
+            if (rank > 0) skills[id] = rank;
+          }
+        }
+      }
+
+      const zoneHp: Record<number, number[]> = {};
+      if (p.zoneHp && typeof p.zoneHp === 'object') {
+        const rawZ = p.zoneHp as Record<string, unknown>;
+        for (let z = 1; z <= TOTAL_ZONES; z++) {
+          const arr = rawZ[String(z)];
+          if (Array.isArray(arr)) zoneHp[z] = arr.map((v) => this.sanitizeFinite(v, 0, 0, 1e6));
+        }
+      }
+
+      const crewState: CrewState =
+        p.crewState === 'to_player' || p.crewState === 'to_mill' || p.crewState === 'sorting_bonus'
+          ? p.crewState
+          : 'idle';
+
+      return {
+        version: 1,
+        cash: this.sanitizeFinite(p.cash, 0),
+        totalEarned: this.sanitizeFinite(p.totalEarned, 0),
+        totalLogsDelivered: Math.floor(this.sanitizeFinite(p.totalLogsDelivered, 0)),
+        carriedLogs: Math.floor(this.sanitizeFinite(p.carriedLogs, 0)),
+        currentZone: Math.floor(this.sanitizeFinite(p.currentZone, 1, 1, TOTAL_ZONES)),
+        pendingZoneUnlock: Boolean(p.pendingZoneUnlock),
+        allZonesCleared: Boolean(p.allZonesCleared),
+        level: Math.floor(this.sanitizeFinite(p.level, 1, 1, 500)),
+        xp: this.sanitizeFinite(p.xp, 0),
+        skillPoints: Math.floor(this.sanitizeFinite(p.skillPoints, 0)),
+        equippedTool,
+        unlockedTools: Array.from(unlockedSet),
+        upgrades,
+        hasBeaverCrew: Boolean(p.hasBeaverCrew),
+        crewUpgrades,
+        crewCycles: Math.floor(this.sanitizeFinite(p.crewCycles, 0)),
+        crewState,
+        crewCarryLogs: Math.floor(this.sanitizeFinite(p.crewCarryLogs, 0)),
+        crewTripsInCycle: Math.floor(this.sanitizeFinite(p.crewTripsInCycle, 0, 0, 2)),
+        crewCarriedInCycle: Math.floor(this.sanitizeFinite(p.crewCarriedInCycle, 0)),
+        skills,
+        foundRelicIds: Array.isArray(p.foundRelicIds)
+          ? p.foundRelicIds.filter((x): x is string => typeof x === 'string')
+          : [],
+        revealedRelicIds: Array.isArray(p.revealedRelicIds)
+          ? p.revealedRelicIds.filter((x): x is string => typeof x === 'string')
+          : [],
+        bestDominoChain: Math.floor(this.sanitizeFinite(p.bestDominoChain, 1, 1, 99)),
+        zoneHp,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  public saveGame() {
+    this.hasInteracted = true;
+    try {
+      const zoneHp: Record<number, number[]> = {};
+      for (const [z, data] of this.field.zones.entries()) {
+        const arr = new Array<number>(data.hp.length);
+        for (let i = 0; i < data.hp.length; i++) arr[i] = Math.round(data.hp[i] * 1000) / 1000;
+        zoneHp[z] = arr;
+      }
+      const state: SaveState = {
+        version: 1,
+        cash: Math.round(this.cash * 100) / 100,
+        totalEarned: Math.round(this.totalEarned * 100) / 100,
+        totalLogsDelivered: this.totalLogsDelivered,
+        carriedLogs: this.carriedLogs,
+        currentZone: this.currentZone,
+        pendingZoneUnlock: this.pendingZoneUnlock,
+        allZonesCleared: this.allZonesCleared,
+        level: this.level,
+        xp: Math.round(this.xp * 100) / 100,
+        skillPoints: this.skillPoints,
+        equippedTool: this.equippedTool,
+        unlockedTools: Array.from(this.unlockedTools),
+        upgrades: { ...this.upgrades },
+        hasBeaverCrew: this.hasBeaverCrew,
+        crewUpgrades: { ...this.crewUpgrades },
+        crewCycles: this.crew.cyclesCompleted,
+        crewState: this.crew.state,
+        crewCarryLogs: this.crew.carryLogs,
+        crewTripsInCycle: this.crew.tripsInCycle,
+        crewCarriedInCycle: this.crew.getCarriedInCycle(),
+        skills: { ...this.skills },
+        foundRelicIds: Array.from(this.foundRelicIds),
+        revealedRelicIds: this.relics
+          .filter((r) => r.revealed && !r.collected)
+          .map((r) => r.def.id),
+        bestDominoChain: this.bestDominoChain,
+        zoneHp,
+      };
+      localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+    } catch {
+      const now = performance.now();
+      if (now - this.lastQuotaToastAt > 30000) {
+        this.lastQuotaToastAt = now;
+        this.onToast({
+          title: 'Auto-Save Skipped',
+          subtitle: 'Browser storage is full or restricted.',
+          tone: 'rose',
+        });
+      }
+    }
+  }
+
+  public resetSave() {
+    try {
+      localStorage.removeItem(SAVE_KEY);
+    } catch {
+      // ignore
+    }
+    this.cash = 0;
+    this.totalEarned = 0;
+    this.totalLogsDelivered = 0;
+    this.carriedLogs = 0;
+    this.currentZone = 1;
+    this.pendingZoneUnlock = false;
+    this.allZonesCleared = false;
+    this.level = 1;
+    this.xp = 0;
+    this.skillPoints = 0;
+    this.equippedTool = 'hatchet';
+    this.unlockedTools = new Set(['hatchet']);
+    this.upgrades = { edge: 0, reach: 0, carry: 0, bounty: 0, boots: 0 };
+    this.hasBeaverCrew = false;
+    this.crewUpgrades = { crewSpeed: 0, crewStrength: 0, crewBonus: 0 };
+    this.crew.reset();
+    this.skills = {};
+    this.foundRelicIds.clear();
+    this.surgeActive = 0;
+    this.surgeCooldown = 0;
+    this.coopAccum = 0;
+    this.dominoCombo = 0;
+    this.dominoTimer = 0;
+    this.bestDominoChain = 1;
+    this.keys.clear();
+    this.isChoppingInput = false;
+    this.autoChop = false;
+    this.dragOrbitActive = false;
+    this.isChoppingNow = false;
+    this.touchMoveX = 0;
+    this.touchMoveY = 0;
+    this.touchBoost = false;
+    this.touchChopping = false;
+    this.hasInteracted = true;
+    this.fallingTrees.length = 0;
+    for (const l of this.logs) l.active = false;
+    this.particleCount = 0;
+    if (this.particleMesh) this.particleMesh.count = 0;
+
+    this.field = new ForestField();
+    this.relics = generateRelics([], [], this.field);
+    this.clearedPctCache = 0;
+
+    this.playerPos.set(-8.5, 0, 6);
+    this.playerYaw = Math.PI * 0.15;
+    this.camYaw = Math.PI * 0.15;
+    this.camPitch = -0.24;
+    this.camPosSmooth.set(-8.5, 5.0, 14);
+    this.camLookSmooth.set(-8.5, 1.0, 6);
+
+    this.playerRig.setTool(this.equippedTool);
+    for (const { group, beacon } of this.relicMeshes.values()) {
+      this.scene.remove(group, beacon);
+      disposeObjectTree(group);
+      disposeObjectTree(beacon);
+    }
+    this.relicMeshes.clear();
+    this.buildRelicMeshes();
+
+    for (const slot of this.renderedZones.values()) {
+      this.scene.remove(slot.trunkMesh, slot.crownMesh);
+      slot.trunkMesh.dispose();
+      slot.crownMesh.dispose();
+    }
+    this.renderedZones.clear();
+    this.syncRenderedZones();
+    this.rebuildZoneMarkers();
+
+    this.emitStats();
+    this.onToast({
+      title: 'Fresh Pine Valley',
+      subtitle: 'Aim your chop toward neighboring trees for domino combos!',
+      tone: 'amber',
+    });
+  }
+
+  private buildSkyLightsGroundAndRiver() {
+    const sunDir = new THREE.Vector3(52, 48, 36).normalize();
+    const skyGeo = new THREE.SphereGeometry(360, 28, 16);
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: { sunDir: { value: sunDir } },
+      vertexShader: `
+        varying vec3 vDir;
+        void main() {
+          vDir = normalize(position);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 sunDir;
+        varying vec3 vDir;
+        void main() {
+          float h = clamp(vDir.y, 0.0, 1.0);
+          vec3 horizon = vec3(0.76, 0.90, 0.98);
+          vec3 zenith = vec3(0.14, 0.44, 0.78);
+          vec3 col = mix(horizon, zenith, smoothstep(0.0, 0.72, h));
+          float sun = max(dot(normalize(vDir), sunDir), 0.0);
+          col += vec3(1.0, 0.92, 0.74) * pow(sun, 42.0) * 0.6;
+          col += vec3(1.0, 0.97, 0.88) * smoothstep(0.9965, 0.999, sun) * 1.4;
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    this.skyMesh = new THREE.Mesh(skyGeo, skyMat);
+    this.scene.add(this.skyMesh);
+
+    this.scene.add(new THREE.HemisphereLight(0xe0f2fe, 0x14532d, 1.15));
+
+    const sun = new THREE.DirectionalLight(0xfff7ed, 2.05);
+    sun.position.copy(sunDir).multiplyScalar(64);
+    sun.castShadow = true;
+    const shadowSize = this.isLowPowerMobile ? 512 : 1024;
+    sun.shadow.mapSize.set(shadowSize, shadowSize);
+    sun.shadow.camera.near = 8;
+    sun.shadow.camera.far = 160;
+    const d = this.isLowPowerMobile ? 24 : 32;
+    sun.shadow.camera.left = -d;
+    sun.shadow.camera.right = d;
+    sun.shadow.camera.top = d;
+    sun.shadow.camera.bottom = -d;
+    sun.shadow.bias = -0.0005;
+    this.scene.add(sun);
+    this.scene.add(sun.target);
+    this.sunLight = sun;
+
+    // Forest floor
+    const groundGeo = new THREE.PlaneGeometry(860, 860, 1, 1);
+    groundGeo.rotateX(-Math.PI / 2);
+    const groundMat = new THREE.MeshLambertMaterial({ color: 0x2f5e36 });
+    this.groundMesh = new THREE.Mesh(groundGeo, groundMat);
+    this.groundMesh.receiveShadow = true;
+    this.scene.add(this.groundMesh);
+
+    // Rushing River Channel flowing South (+Z) along X=0
+    const riverGeo = new THREE.PlaneGeometry(RIVER_HALF_WIDTH * 2, 860, 1, 1);
+    riverGeo.rotateX(-Math.PI / 2);
+    this.riverTex = createRiverWaterTexture();
+    const riverOpts = {
+      color: 0x0284c7,
+      map: this.riverTex,
+    };
+    this.riverMat = this.isLowPowerMobile
+      ? new THREE.MeshLambertMaterial(riverOpts)
+      : new THREE.MeshPhongMaterial({
+          ...riverOpts,
+          specular: 0xbae6fd,
+          shininess: 85,
+        });
+
+    this.riverMat.customProgramCacheKey = () =>
+      this.isLowPowerMobile ? 'tf-river-mob-v1' : 'tf-river-hq-v1';
+    this.riverMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime = this.windUniforms.uTime;
+      shader.uniforms.uSunDir = { value: sunDir };
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          varying vec3 vRivWorldPos;`,
+        )
+        .replace(
+          '#include <worldpos_vertex>',
+          `#include <worldpos_vertex>
+          vRivWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          uniform float uTime;
+          uniform vec3 uSunDir;
+          varying vec3 vRivWorldPos;`,
+        )
+        .replace(
+          '#include <tonemapping_fragment>',
+          `vec2 rXZ = vRivWorldPos.xz;
+          float bankEdge = smoothstep(3.4, 4.2, abs(rXZ.x));
+          float streak = sin(rXZ.x * 2.5 + sin(rXZ.z * 0.4 - uTime * 3.8)) * cos(rXZ.z * 0.6 - uTime * 4.5);
+          float foam = smoothstep(0.45, 0.95, streak) * 0.25 + bankEdge * 0.42;
+          vec3 viewDirW = normalize(cameraPosition - vRivWorldPos);
+          float fresnel = pow(1.0 - clamp(viewDirW.y, 0.0, 1.0), 3.0);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.42, 0.76, 0.96), fresnel * 0.34);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.85, 0.96, 1.0), clamp(foam, 0.0, 0.65));
+          #include <tonemapping_fragment>`,
+        );
+    };
+
+    this.riverMesh = new THREE.Mesh(riverGeo, this.riverMat);
+    this.riverMesh.position.y = 0.03;
+    this.riverMesh.receiveShadow = true;
+    this.scene.add(this.riverMesh);
+  }
+
+  private initTreeAndLogAssets() {
+    this.trunkGeo = new THREE.CylinderGeometry(0.18, 0.28, 2.2, 7);
+    this.trunkGeo.translate(0, 1.1, 0);
+    this.crownGeo = new THREE.ConeGeometry(1.18, 3.2, 7);
+    this.crownGeo.translate(0, 3.1, 0);
+
+    this.trunkMat = new THREE.MeshLambertMaterial({ color: 0x78350f });
+    this.crownMat = new THREE.MeshLambertMaterial({ color: 0x15803d });
+    this.crownMat.customProgramCacheKey = () => 'tf-pine-wind-v1';
+    this.crownMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime = this.windUniforms.uTime;
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          uniform float uTime;`,
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `vec3 transformed = vec3( position );
+          #ifdef USE_INSTANCING
+            vec3 tPos = instanceMatrix[3].xyz;
+            float hFrac = clamp((transformed.y - 1.5) / 3.0, 0.0, 1.0);
+            transformed.x += sin(uTime * 1.9 + tPos.x * 0.35 + tPos.z * 0.25) * 0.14 * hFrac;
+          #endif`,
+        );
+    };
+
+    // Falling tree animation pool
+    this.fallingTrunkMesh = new THREE.InstancedMesh(this.trunkGeo, this.trunkMat, this.MAX_FALLING);
+    this.fallingCrownMesh = new THREE.InstancedMesh(this.crownGeo, this.crownMat, this.MAX_FALLING);
+    this.fallingTrunkMesh.frustumCulled = false;
+    this.fallingCrownMesh.frustumCulled = false;
+    this.fallingTrunkMesh.count = 0;
+    this.fallingCrownMesh.count = 0;
+    this.scene.add(this.fallingTrunkMesh, this.fallingCrownMesh);
+
+    // Rolling / Floating Timber Logs pool
+    const logGeo = new THREE.CylinderGeometry(0.24, 0.24, 1.85, 8);
+    logGeo.rotateX(Math.PI / 2);
+    const logMat = new THREE.MeshLambertMaterial({ color: 0x92400e });
+    this.logMesh = new THREE.InstancedMesh(logGeo, logMat, this.MAX_LOGS);
+    this.logMesh.frustumCulled = false;
+    this.logMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.logMesh.count = 0;
+    for (let i = 0; i < this.MAX_LOGS; i++) {
+      this.logs.push({
+        active: false,
+        x: 0,
+        y: 0.24,
+        z: 0,
+        vx: 0,
+        vz: 0,
+        yaw: 0,
+        valueMult: 1,
+        dominoMult: 1,
+      });
+    }
+    this.scene.add(this.logMesh);
+  }
+
+  private syncRenderedZones() {
+    const visible = getVisibleZones(this.currentZone);
+    const visSet = new Set(visible);
+
+    for (const [z, slot] of this.renderedZones.entries()) {
+      if (!visSet.has(z)) {
+        this.scene.remove(slot.trunkMesh, slot.crownMesh);
+        slot.trunkMesh.dispose();
+        slot.crownMesh.dispose();
+        this.renderedZones.delete(z);
+      }
+    }
+
+    for (const z of visible) {
+      if (this.renderedZones.has(z)) continue;
+      const data = this.field.zones.get(z);
+      if (!data || data.count === 0) continue;
+
+      const trunkMesh = new THREE.InstancedMesh(this.trunkGeo, this.trunkMat, data.count);
+      const crownMesh = new THREE.InstancedMesh(this.crownGeo, this.crownMat, data.count);
+      trunkMesh.frustumCulled = false;
+      crownMesh.frustumCulled = false;
+      trunkMesh.castShadow = !this.isLowPowerMobile;
+      crownMesh.castShadow = !this.isLowPowerMobile;
+
+      const c = new THREE.Color();
+      const shades = [0x15803d, 0x166534, 0x1e7f43, 0x14532d];
+      for (let i = 0; i < data.count; i++) {
+        c.setHex(shades[(i + z) % shades.length]);
+        crownMesh.setColorAt(i, c);
+      }
+      if (crownMesh.instanceColor) crownMesh.instanceColor.needsUpdate = true;
+
+      const slot: RenderedZoneSlot = { trunkMesh, crownMesh };
+      this.renderedZones.set(z, slot);
+      this.updateAllTreesForZone(data, slot);
+      this.scene.add(trunkMesh, crownMesh);
+    }
+  }
+
+  private updateSingleTree(data: ZoneForestData, slot: RenderedZoneSlot, idx: number) {
+    const hp = data.hp[idx];
+    const sc = data.scale[idx];
+    if (hp <= 0.001) {
+      // Short stump left behind
+      this.dummy.position.set(data.posX[idx], 0, data.posZ[idx]);
+      this.dummy.rotation.set(0, data.yaw[idx], 0);
+      this.dummy.scale.set(sc * 1.1, 0.14, sc * 1.1);
+      this.dummy.updateMatrix();
+      slot.trunkMesh.setMatrixAt(idx, this.dummy.matrix);
+
+      this.dummy.scale.set(0, 0, 0);
+      this.dummy.updateMatrix();
+      slot.crownMesh.setMatrixAt(idx, this.dummy.matrix);
+      return;
+    }
+
+    const damageTilt = (1 - hp / data.initialHp[idx]) * 0.14;
+    this.dummy.position.set(data.posX[idx], 0, data.posZ[idx]);
+    this.dummy.rotation.set(damageTilt, data.yaw[idx], 0);
+    this.dummy.scale.set(sc, sc, sc);
+    this.dummy.updateMatrix();
+    slot.trunkMesh.setMatrixAt(idx, this.dummy.matrix);
+    slot.crownMesh.setMatrixAt(idx, this.dummy.matrix);
+  }
+
+  private updateAllTreesForZone(data: ZoneForestData, slot: RenderedZoneSlot) {
+    for (let i = 0; i < data.count; i++) this.updateSingleTree(data, slot, i);
+    slot.trunkMesh.instanceMatrix.needsUpdate = true;
+    slot.crownMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  private rebuildZoneMarkers() {
+    disposeObjectTree(this.boundaryGroup);
+    while (this.boundaryGroup.children.length > 0) {
+      this.boundaryGroup.remove(this.boundaryGroup.children[0]);
+    }
+    const { outerRadius } = getZoneBounds(this.currentZone);
+    const count = Math.min(48, Math.max(20, Math.round((outerRadius * 2 * Math.PI) / 9)));
+    const postGeo = new THREE.CylinderGeometry(0.14, 0.18, 1.3, 6);
+    const postMat = new THREE.MeshLambertMaterial({ color: 0xf59e0b });
+    const mesh = new THREE.InstancedMesh(postGeo, postMat, count);
+    mesh.frustumCulled = false;
+
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2;
+      this.dummy.position.set(Math.cos(a) * outerRadius, 0.65, Math.sin(a) * outerRadius);
+      this.dummy.rotation.set(0, 0, 0);
+      this.dummy.scale.set(1, 1, 1);
+      this.dummy.updateMatrix();
+      mesh.setMatrixAt(i, this.dummy.matrix);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    this.boundaryGroup.add(mesh);
+  }
+
+  private buildRelicMeshes() {
+    for (const r of this.relics) {
+      if (r.collected) continue;
+      const group = new THREE.Group();
+      group.position.set(r.x, 0.55, r.z);
+
+      const geo =
+        r.def.shape === 'compass'
+          ? new THREE.CylinderGeometry(0.32, 0.32, 0.12, 16)
+          : r.def.shape === 'axehead'
+            ? new THREE.BoxGeometry(0.45, 0.34, 0.2)
+            : r.def.shape === 'lantern'
+              ? new THREE.CylinderGeometry(0.22, 0.26, 0.45, 8)
+              : new THREE.OctahedronGeometry(0.34, 0);
+
+      const mesh = new THREE.Mesh(
+        geo,
+        new THREE.MeshLambertMaterial({
+          color: r.def.color,
+          emissive: r.def.color,
+          emissiveIntensity: 0.45,
+        }),
+      );
+      group.add(mesh);
+      group.visible = r.revealed;
+      this.scene.add(group);
+
+      const beaconGeo = new THREE.CylinderGeometry(0.08, 0.25, 16, 10, 1, true);
+      beaconGeo.translate(0, 8, 0);
+      const beacon = new THREE.Mesh(
+        beaconGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xfbbf24,
+          transparent: true,
+          opacity: 0.42,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      );
+      beacon.position.set(r.x, 0, r.z);
+      beacon.visible = false;
+      this.scene.add(beacon);
+
+      this.relicMeshes.set(r.def.id, { group, beacon });
+    }
+  }
+
+  private buildParticlePool() {
+    const geo = new THREE.BoxGeometry(0.14, 0.1, 0.14);
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    this.particleMesh = new THREE.InstancedMesh(geo, mat, this.MAX_PARTICLES);
+    this.particleMesh.frustumCulled = false;
+    this.particleMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this._pColor.setHex(0xffffff);
+    this.particles = [];
+    for (let i = 0; i < this.MAX_PARTICLES; i++) {
+      this.particles.push({
+        x: 0,
+        y: 0,
+        z: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        life: 0,
+        maxLife: 1,
+        colorHex: 0xffffff,
+      });
+      this.dummy.scale.set(0, 0, 0);
+      this.dummy.updateMatrix();
+      this.particleMesh.setMatrixAt(i, this.dummy.matrix);
+      this.particleMesh.setColorAt(i, this._pColor);
+    }
+    this.particleCount = 0;
+    this.particleMesh.count = 0;
+    this.particleMesh.instanceMatrix.needsUpdate = true;
+    this.scene.add(this.particleMesh);
+  }
+
+  // --- Computed Stats ---
+
+  public getCarryCapacity(): number {
+    return 3 + (this.upgrades.carry || 0) * 2;
+  }
+
+  public getEffectiveChopPower(): number {
+    const base = TOOL_MAP[this.equippedTool].chopPower;
+    const upg = 1 + (this.upgrades.edge || 0) * 0.25;
+    const sk = 1 + (this.skills.fell_torque || 0) * 0.18;
+    const surge = this.surgeActive > 0 ? 2.6 : 1.0;
+    return base * upg * sk * surge;
+  }
+
+  public getEffectiveReach(): number {
+    const base = TOOL_MAP[this.equippedTool].chopRadius;
+    const upg = 1 + (this.upgrades.reach || 0) * 0.12;
+    const surge = this.surgeActive > 0 ? 1.4 : 1.0;
+    return base * upg * surge;
+  }
+
+  public getEffectiveLogValue(): number {
+    const base = 12 + (this.upgrades.bounty || 0) * 4.5;
+    const sk = 1 + (this.skills.mill_grade || 0) * 0.15;
+    return base * sk;
+  }
+
+  public getEffectiveSpeed(): number {
+    const base = TOOL_MAP[this.equippedTool].moveSpeed;
+    return base * (1 + (this.upgrades.boots || 0) * 0.1);
+  }
+
+  private clearCompletedZonesUpTo(maxClearedZone: number) {
+    for (let z = 1; z <= maxClearedZone; z++) {
+      if (this.field.clearZone(z)) {
+        const data = this.field.zones.get(z);
+        const slot = this.renderedZones.get(z);
+        if (data && slot) this.updateAllTreesForZone(data, slot);
+      }
+    }
+  }
+
+  private checkZoneCompletion() {
+    if (this.currentZone >= TOTAL_ZONES) {
+      if (!this.allZonesCleared && this.field.snapTinyRemainderIfComplete(this.currentZone)) {
+        this.clearCompletedZonesUpTo(TOTAL_ZONES - 1);
+        const data = this.field.zones.get(this.currentZone);
+        const slot = this.renderedZones.get(this.currentZone);
+        if (data && slot) this.updateAllTreesForZone(data, slot);
+        this.clearedPctCache = 100;
+        this.allZonesCleared = true;
+        soundEngine.playRelic();
+        this.onToast({
+          title: 'All 15 Timber Ridges Cleared!',
+          subtitle: 'You are the undisputed Legend of Pine Valley!',
+          tone: 'emerald',
+        });
+        this.saveGame();
+        this.emitStats();
+      }
+      return;
+    }
+
+    if (!this.pendingZoneUnlock) {
+      if (!this.field.snapTinyRemainderIfComplete(this.currentZone)) return;
+      this.clearCompletedZonesUpTo(this.currentZone - 1);
+      const data = this.field.zones.get(this.currentZone);
+      const slot = this.renderedZones.get(this.currentZone);
+      if (data && slot) this.updateAllTreesForZone(data, slot);
+      this.clearedPctCache = 100;
+      this.pendingZoneUnlock = true;
+      this.saveGame();
+    }
+
+    const unlockCost = getZoneUnlockCost(this.currentZone);
+    if (this.pendingZoneUnlock && this.cash >= unlockCost) {
+      this.cash -= unlockCost;
+      this.pendingZoneUnlock = false;
+      this.clearCompletedZonesUpTo(this.currentZone);
+      this.currentZone += 1;
+      this.syncRenderedZones();
+      this.rebuildZoneMarkers();
+      this.clearedPctCache = this.field.getZoneClearedPct(this.currentZone);
+      soundEngine.playRelic();
+      this.onToast({
+        title: `Ridge ${this.currentZone} Opened!`,
+        subtitle: 'Trail markers expanded into deeper old-growth timber.',
+        tone: 'emerald',
+      });
+      this.saveGame();
+      this.emitStats();
+      return;
+    }
+
+    // Softlock prevention
+    const hasActiveRiverLogs = this.logs.some((l) => l.active);
+    if (
+      this.pendingZoneUnlock &&
+      this.cash < unlockCost &&
+      this.carriedLogs <= 0 &&
+      !hasActiveRiverLogs &&
+      this.crew.carryLogs <= 0 &&
+      (this.skills.mill_coop || 0) < 1 &&
+      !this.field.hasRemainingTreesUpTo(this.currentZone)
+    ) {
+      const { outerRadius } = getZoneBounds(this.currentZone);
+      const hasRelic = this.relics.some(
+        (r) => !r.collected && Math.hypot(r.x, r.z) <= outerRadius,
+      );
+      if (!hasRelic) {
+        this.pendingZoneUnlock = false;
+        this.clearCompletedZonesUpTo(this.currentZone);
+        this.currentZone += 1;
+        this.syncRenderedZones();
+        this.rebuildZoneMarkers();
+        this.clearedPctCache = this.field.getZoneClearedPct(this.currentZone);
+        soundEngine.playRelic();
+        this.onToast({
+          title: 'Valley Grant: Next Ridge Opened!',
+          subtitle: 'Sawmill guild waived the trail expansion fee.',
+          tone: 'emerald',
+        });
+        this.saveGame();
+        this.emitStats();
+      }
+    }
+  }
+
+  // --- UI Actions ---
+
+  public setModalOpen(open: boolean) {
+    this.modalOpen = open;
+    if (open) {
+      this.keys.clear();
+      this.isChoppingInput = false;
+      this.autoChop = false;
+      this.dragOrbitActive = false;
+      this.touchBoost = false;
+      this.touchChopping = false;
+      this.touchMoveX = 0;
+      this.touchMoveY = 0;
+    }
+    this.emitStats();
+  }
+
+  public setPovMode(mode: PovMode) {
+    this.povMode = mode;
+    this.emitStats();
+  }
+
+  public requestPlay(preferTouch = false) {
+    soundEngine.unlock();
+    this.hasInteracted = true;
+    if (
+      preferTouch ||
+      this.isTouchDevice ||
+      typeof this.renderer.domElement.requestPointerLock !== 'function'
+    ) {
+      this.touchPlayActive = true;
+      this.emitStats();
+      return;
+    }
+    try {
+      const res = this.renderer.domElement.requestPointerLock() as unknown;
+      if (res && typeof (res as Promise<void>).catch === 'function') {
+        (res as Promise<void>).catch(() => {
+          this.touchPlayActive = true;
+          this.emitStats();
+        });
+      }
+    } catch {
+      this.touchPlayActive = true;
+      this.emitStats();
+    }
+  }
+
+  public exitPlay() {
+    this.touchPlayActive = false;
+    this.touchMoveX = 0;
+    this.touchMoveY = 0;
+    this.touchBoost = false;
+    this.touchChopping = false;
+    this.isChoppingInput = false;
+    this.autoChop = false;
+    this.dragOrbitActive = false;
+    this.keys.clear();
+    if (document.pointerLockElement === this.renderer.domElement) {
+      document.exitPointerLock?.();
+    }
+    this.emitStats();
+  }
+
+  public setTouchMove(x: number, y: number) {
+    this.touchMoveX = THREE.MathUtils.clamp(x, -1, 1);
+    this.touchMoveY = THREE.MathUtils.clamp(y, -1, 1);
+  }
+
+  public addTouchLook(dx: number, dy: number) {
+    if (!this.isActivePlay()) return;
+    this.camYaw -= dx * 0.0042;
+    this.camPitch = THREE.MathUtils.clamp(this.camPitch - dy * 0.0032, -0.78, 0.28);
+  }
+
+  public setTouchBoost(active: boolean) {
+    this.touchBoost = active;
+  }
+
+  public setTouchChop(active: boolean) {
+    this.touchChopping = active;
+  }
+
+  public triggerJump() {
+    if (this.grounded && this.isActivePlay()) {
+      this.verticalVel = 5.8;
+      this.grounded = false;
+    }
+  }
+
+  public buyOrEquipTool(id: ToolId) {
+    if (this.unlockedTools.has(id)) {
+      this.equippedTool = id;
+      this.playerRig.setTool(id);
+      soundEngine.playUpgrade();
+      this.saveGame();
+      this.emitStats();
+      return;
+    }
+    const def = TOOL_MAP[id];
+    if (!def || this.cash < def.cost) return;
+    this.cash -= def.cost;
+    this.unlockedTools.add(id);
+    this.equippedTool = id;
+    this.playerRig.setTool(id);
+    soundEngine.playRelic();
+    this.onToast({
+      title: `Equipped ${def.name}!`,
+      subtitle: def.tagline,
+      tone: 'amber',
+    });
+    this.saveGame();
+    this.emitStats();
+  }
+
+  public buyUpgrade(id: UpgradeId) {
+    const def = UPGRADE_MAP[id];
+    if (!def) return;
+    const cur = this.upgrades[id] || 0;
+    const cost = getUpgradeCost(def, cur);
+    if (cur >= def.maxLevel || this.cash < cost) return;
+    this.cash -= cost;
+    this.upgrades[id] = cur + 1;
+    soundEngine.playUpgrade();
+    this.saveGame();
+    this.emitStats();
+  }
+
+  public buyBeaverCrew() {
+    if (this.hasBeaverCrew || this.cash < BEAVER_CREW_COST) return;
+    this.cash -= BEAVER_CREW_COST;
+    this.hasBeaverCrew = true;
+    soundEngine.playRelic();
+    this.onToast({
+      title: 'Beaver Log-Driving Crew Hired!',
+      subtitle: 'Shuttles felled logs from your sling straight to the Sawmill.',
+      tone: 'cyan',
+    });
+    this.saveGame();
+    this.emitStats();
+  }
+
+  public buyCrewUpgrade(id: CrewUpgradeId) {
+    if (!this.hasBeaverCrew) return;
+    const def = CREW_UPGRADE_MAP[id];
+    if (!def) return;
+    const cur = this.crewUpgrades[id] || 0;
+    const cost = getUpgradeCost(def, cur);
+    if (cur >= def.maxLevel || this.cash < cost) return;
+    this.cash -= cost;
+    this.crewUpgrades[id] = cur + 1;
+    soundEngine.playUpgrade();
+    this.saveGame();
+    this.emitStats();
+  }
+
+  public buySkill(skillId: string) {
+    const def = SKILL_MAP[skillId];
+    if (!def) return;
+    const cur = this.skills[skillId] || 0;
+    if (cur >= def.maxRank || this.skillPoints < def.costPerRank) return;
+    if (def.requires && (this.skills[def.requires] || 0) < 1) return;
+    this.skillPoints -= def.costPerRank;
+    this.skills[skillId] = cur + 1;
+    soundEngine.playUpgrade();
+    this.saveGame();
+    this.emitStats();
+  }
+
+  public respecSkills() {
+    if (this.carriedLogs > 0) {
+      this.onToast({
+        title: 'Deliver Logs First',
+        subtitle: 'Unload carried logs at the Sawmill before resetting skills.',
+        tone: 'rose',
+      });
+      return;
+    }
+    let refund = 0;
+    for (const [id, rank] of Object.entries(this.skills)) {
+      const def = SKILL_MAP[id];
+      refund += rank * (def ? def.costPerRank : 1);
+    }
+    this.skills = {};
+    this.skillPoints += refund;
+    soundEngine.playUpgrade();
+    this.saveGame();
+    this.emitStats();
+  }
+
+  public deliverAtSawmill() {
+    const dist = Math.hypot(
+      this.playerPos.x - SAWMILL_POS.x,
+      this.playerPos.z - SAWMILL_POS.z,
+    );
+    if (dist > SAWMILL_INTERACT_RADIUS || this.carriedLogs <= 0) return;
+    const count = this.carriedLogs;
+    const earned = count * this.getEffectiveLogValue();
+    this.carriedLogs = 0;
+    this.cash += earned;
+    this.totalEarned += earned;
+    this.totalLogsDelivered += count;
+    this.grantXp(count * 4.5);
+    soundEngine.playSawmillCash();
+    this.onToast({
+      title: `Milled ${count} Log${count === 1 ? '' : 's'}!`,
+      subtitle: `+$${earned.toFixed(2)} timber payout`,
+      tone: 'emerald',
+    });
+    this.checkZoneCompletion();
+    this.saveGame();
+    this.emitStats();
+  }
+
+  public triggerSurge() {
+    if ((this.skills.fell_surge || 0) < 1) return;
+    if (this.surgeCooldown > 0 || this.surgeActive > 0) return;
+    this.surgeActive = 12;
+    this.surgeCooldown = 32;
+    soundEngine.playSurge();
+    this.onToast({
+      title: 'TIMBER SURGE!',
+      subtitle: '2.6x chop speed & +40% domino reach for 12s',
+      tone: 'cyan',
+    });
+    this.emitStats();
+  }
+
+  private grantXp(rawXp: number) {
+    if (!Number.isFinite(rawXp) || rawXp <= 0) return;
+    const mult = 1 + (this.skills.trail_xp || 0) * 0.3;
+    this.xp += rawXp * mult;
+    let up = false;
+    let guard = 0;
+    while (guard < 50 && this.xp >= xpNeededForLevel(this.level)) {
+      this.xp -= xpNeededForLevel(this.level);
+      this.level += 1;
+      this.skillPoints += 1;
+      up = true;
+      guard++;
+    }
+    if (up) {
+      soundEngine.playRelic();
+      this.onToast({
+        title: `Woodsman Level ${this.level}!`,
+        subtitle: '+1 Skill Point earned (Open Trail Log [J])',
+        tone: 'amber',
+      });
+    }
+  }
+
+  private isActivePlay(): boolean {
+    return !this.modalOpen && !this.contextLost && (this.pointerLocked || this.touchPlayActive);
+  }
+
+  // --- Events ---
+
+  private onKeyDown = (e: KeyboardEvent) => {
+    soundEngine.unlock();
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const target = e.target as HTMLElement | null;
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+
+    if (e.code === 'KeyB') {
+      this.exitPlay();
+      this.onOpenModal('shop');
+      return;
+    }
+    if (e.code === 'KeyJ') {
+      this.exitPlay();
+      this.onOpenModal('journal');
+      return;
+    }
+    if (this.modalOpen) return;
+
+    if (e.code === 'Escape' && this.touchPlayActive) {
+      this.exitPlay();
+      return;
+    }
+    if (e.code === 'KeyM') {
+      this.onToggleMute?.();
+      return;
+    }
+    if (e.code === 'KeyV') {
+      const next: PovMode =
+        this.povMode === 'third' ? 'first' : this.povMode === 'first' ? 'second' : 'third';
+      this.setPovMode(next);
+      return;
+    }
+    if (e.code === 'Digit1') {
+      this.setPovMode('first');
+      return;
+    }
+    if (e.code === 'Digit2') {
+      this.setPovMode('second');
+      return;
+    }
+    if (e.code === 'Digit3') {
+      this.setPovMode('third');
+      return;
+    }
+
+    this.keys.add(e.code);
+    if (!this.isActivePlay()) return;
+
+    if (e.code === 'KeyF') this.deliverAtSawmill();
+    else if (e.code === 'KeyQ') this.triggerSurge();
+    else if (e.code === 'Space') this.triggerJump();
+  };
+
+  private onKeyUp = (e: KeyboardEvent) => {
+    this.keys.delete(e.code);
+  };
+
+  private onMouseDown = (e: MouseEvent) => {
+    soundEngine.unlock();
+    if (e.button !== 0 || this.modalOpen) return;
+    if (this.pointerLocked) {
+      this.isChoppingInput = true;
+    } else if (
+      this.touchPlayActive &&
+      !this.isTouchDevice &&
+      e.target === this.renderer.domElement
+    ) {
+      this.isChoppingInput = true;
+      this.dragOrbitActive = true;
+    }
+  };
+
+  private onDblClick = (e: MouseEvent) => {
+    if (this.modalOpen || this.isTouchDevice || !this.isActivePlay()) return;
+    if (!this.pointerLocked && e.target !== this.renderer.domElement) return;
+    this.autoChop = !this.autoChop;
+  };
+
+  private onMouseUp = (e: MouseEvent) => {
+    if (e.button === 0) {
+      this.isChoppingInput = false;
+      this.dragOrbitActive = false;
+    }
+  };
+
+  private onMouseMove = (e: MouseEvent) => {
+    if (this.modalOpen) return;
+    if (!this.pointerLocked && !this.dragOrbitActive) return;
+    this.camYaw -= e.movementX * 0.0024;
+    this.camPitch = THREE.MathUtils.clamp(this.camPitch - e.movementY * 0.002, -0.78, 0.25);
+  };
+
+  private onPointerLockChange = () => {
+    this.pointerLocked = document.pointerLockElement === this.renderer.domElement;
+    if (!this.pointerLocked) {
+      this.isChoppingInput = false;
+      this.keys.clear();
+    }
+    this.emitStats();
+  };
+
+  private onPointerLockError = () => {
+    if (!this.modalOpen) {
+      this.touchPlayActive = true;
+      this.emitStats();
+    }
+  };
+
+  private onWindowBlur = () => {
+    this.keys.clear();
+    this.isChoppingInput = false;
+    this.autoChop = false;
+    this.dragOrbitActive = false;
+    this.touchBoost = false;
+    this.touchChopping = false;
+    this.touchMoveX = 0;
+    this.touchMoveY = 0;
+  };
+
+  private onVisibilityChange = () => {
+    if (document.hidden) {
+      this.onWindowBlur();
+      if (this.hasInteracted) this.saveGame();
+    }
+  };
+
+  private onContextLost = (e: Event) => {
+    e.preventDefault();
+    this.contextLost = true;
+    this.onWindowBlur();
+    this.onContextLostChange?.(true);
+    this.emitStats();
+  };
+
+  private onContextRestored = () => {
+    this.contextLost = false;
+    this.riverTex.needsUpdate = true;
+    this.envProps.restoreTextures();
+    this.onContextLostChange?.(false);
+    this.onResize();
+    this.emitStats();
+  };
+
+  private onResize = () => {
+    if (!this.container) return;
+    const w = this.container.clientWidth || window.innerWidth || 360;
+    const h = this.container.clientHeight || window.innerHeight || 640;
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+  };
+
+  private bindEvents() {
+    window.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('mousemove', this.onMouseMove);
+    window.addEventListener('mouseup', this.onMouseUp);
+    window.addEventListener('blur', this.onWindowBlur);
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
+    document.addEventListener('pointerlockchange', this.onPointerLockChange);
+    document.addEventListener('pointerlockerror', this.onPointerLockError);
+    window.addEventListener('resize', this.onResize);
+    window.addEventListener('orientationchange', this.onResize);
+    this.renderer.domElement.addEventListener('mousedown', this.onMouseDown);
+    this.renderer.domElement.addEventListener('dblclick', this.onDblClick);
+    this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLost);
+    this.renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestored);
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(this.onResize);
+      this.resizeObserver.observe(this.container);
+    }
+  }
+
+  public dispose() {
+    cancelAnimationFrame(this.animFrameId);
+    if (document.pointerLockElement === this.renderer.domElement) {
+      document.exitPointerLock?.();
+    }
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
+    window.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('mousemove', this.onMouseMove);
+    window.removeEventListener('mouseup', this.onMouseUp);
+    window.removeEventListener('blur', this.onWindowBlur);
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    document.removeEventListener('pointerlockchange', this.onPointerLockChange);
+    document.removeEventListener('pointerlockerror', this.onPointerLockError);
+    window.removeEventListener('resize', this.onResize);
+    window.removeEventListener('orientationchange', this.onResize);
+    this.renderer.domElement.removeEventListener('mousedown', this.onMouseDown);
+    this.renderer.domElement.removeEventListener('dblclick', this.onDblClick);
+    this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLost);
+    this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestored);
+
+    if (this.hasInteracted) this.saveGame();
+    for (const slot of this.renderedZones.values()) {
+      slot.trunkMesh.dispose();
+      slot.crownMesh.dispose();
+    }
+    this.renderedZones.clear();
+    this.trunkGeo?.dispose();
+    this.crownGeo?.dispose();
+    this.trunkMat?.dispose();
+    this.crownMat?.dispose();
+    this.fallingTrunkMesh?.dispose();
+    this.fallingCrownMesh?.dispose();
+    if (this.logMesh) {
+      this.logMesh.geometry.dispose();
+      (this.logMesh.material as THREE.Material).dispose();
+      this.logMesh.dispose();
+    }
+    disposeObjectTree(this.boundaryGroup);
+    disposeObjectTree(this.groundMesh);
+    disposeObjectTree(this.riverMesh);
+    this.riverTex?.dispose();
+    disposeObjectTree(this.skyMesh);
+    if (this.particleMesh) {
+      this.particleMesh.geometry.dispose();
+      (this.particleMesh.material as THREE.Material).dispose();
+      this.particleMesh.dispose();
+    }
+    for (const { group, beacon } of this.relicMeshes.values()) {
+      disposeObjectTree(group);
+      disposeObjectTree(beacon);
+    }
+    this.relicMeshes.clear();
+    this.playerRig.dispose();
+    this.crew.dispose();
+    this.envProps?.dispose();
+    this.sunLight?.dispose();
+    this.renderer.dispose();
+    if (this.renderer.domElement.parentElement === this.container) {
+      this.container.removeChild(this.renderer.domElement);
+    }
+  }
+
+  // --- Main Loop ---
+
+  private animate = () => {
+    this.animFrameId = requestAnimationFrame(this.animate);
+    if (this.contextLost) return;
+
+    const rawDt = Math.min(0.05, this.clock.getDelta());
+    if (this.isLowPowerMobile) {
+      this.mobileFrameAccum += rawDt;
+      if (this.mobileFrameAccum < 0.0135) return;
+    }
+    const dt = this.isLowPowerMobile ? Math.min(0.05, this.mobileFrameAccum) : rawDt;
+    this.mobileFrameAccum = 0;
+
+    const elapsed = this.clock.elapsedTime;
+    const active = this.isActivePlay();
+    this.windUniforms.uTime.value = elapsed;
+
+    if (active) {
+      this.updateTimers(dt);
+      this.updateRelics(dt, elapsed);
+      this.updateChopping(dt);
+      if (this.hasBeaverCrew) this.updateCrew(dt, elapsed);
+    }
+    this.updateFallingTrees(dt);
+    this.updateRiverLogs(dt);
+    this.updatePlayerMovement(dt);
+    this.updateCamera(dt);
+    this.updateShadowFrustum();
+
+    const rOpts = this._rigOpts;
+    rOpts.speedNorm = this.isMovingNow ? (this.isBoostingNow ? 1.35 : 1.0) : 0;
+    rOpts.isChopping = this.isChoppingNow;
+    rOpts.carriedLogs = this.carriedLogs;
+    rOpts.reachRadius = this.getEffectiveReach();
+    rOpts.surgeActive = this.surgeActive > 0;
+    rOpts.firstPerson = this.povMode === 'first';
+    this.playerRig.update(dt, elapsed, rOpts);
+
+    this.updateEnvironment(dt, elapsed);
+    this.updateParticles(dt);
+
+    if (active) {
+      this.saveTimer += dt;
+      if (this.saveTimer > 5) {
+        this.saveTimer = 0;
+        this.saveGame();
+      }
+    }
+
+    this.uiSyncTimer += dt;
+    if (active !== this.lastEmittedActive || (active && this.uiSyncTimer > 0.15)) {
+      this.uiSyncTimer = 0;
+      this.lastEmittedActive = active;
+      this.emitStats();
+    }
+
+    this.renderer.render(this.scene, this.camera);
+  };
+
+  private updateTimers(dt: number) {
+    if (this.surgeActive > 0) this.surgeActive = Math.max(0, this.surgeActive - dt);
+    if (this.surgeCooldown > 0) this.surgeCooldown = Math.max(0, this.surgeCooldown - dt);
+    if (this.dominoTimer > 0) {
+      this.dominoTimer -= dt;
+      if (this.dominoTimer <= 0) this.dominoCombo = 0;
+    }
+
+    if ((this.skills.mill_coop || 0) >= 1) {
+      const forestPct = this.field.getForestClearedPct();
+      if (forestPct > 0.5) {
+        this.coopAccum += dt;
+        if (this.coopAccum >= 1.0) {
+          const grant = (forestPct / 100) * 32.0;
+          this.cash += grant;
+          this.totalEarned += grant;
+          this.coopAccum -= 1.0;
+          this.checkZoneCompletion();
+        }
+      }
+    }
+  }
+
+  private updatePlayerMovement(dt: number) {
+    const fwd = this._fwd.set(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
+    const right = this._right.set(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw));
+    const move = this._move.set(0, 0, 0);
+
+    if (this.isActivePlay()) {
+      if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) move.add(fwd);
+      if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) move.sub(fwd);
+      if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) move.add(right);
+      if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) move.sub(right);
+
+      if (Math.abs(this.touchMoveX) > 0.08 || Math.abs(this.touchMoveY) > 0.08) {
+        move.addScaledVector(fwd, this.touchMoveY);
+        move.addScaledVector(right, this.touchMoveX);
+      }
+    }
+
+    const boost =
+      this.keys.has('ShiftLeft') ||
+      this.keys.has('ShiftRight') ||
+      this.touchBoost ||
+      Math.hypot(this.touchMoveX, this.touchMoveY) > 0.85;
+    this.isBoostingNow = boost;
+    this.isMovingNow = move.lengthSq() > 0;
+
+    // Check if riding a floating river log!
+    let ridingLog = false;
+    if (Math.abs(this.playerPos.x) < RIVER_HALF_WIDTH) {
+      for (let i = 0; i < this.logs.length; i++) {
+        const l = this.logs[i];
+        if (!l.active) continue;
+        if (Math.hypot(l.x - this.playerPos.x, l.z - this.playerPos.z) < 1.35) {
+          ridingLog = true;
+          this.playerPos.z += l.vz * dt * 0.9;
+          break;
+        }
+      }
+    }
+
+    if (this.isMovingNow) {
+      move.normalize();
+      const targetYaw = Math.atan2(-move.x, -move.z);
+      let diff = targetYaw - this.playerYaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      this.playerYaw += diff * (1 - Math.exp(-10 * dt));
+
+      const spd = this.getEffectiveSpeed() * (boost ? 1.4 : 1.0) * (ridingLog ? 1.2 : 1.0);
+      this.playerPos.x += move.x * spd * dt;
+      this.playerPos.z += move.z * spd * dt;
+    }
+
+    // Gentle river push if wading in rapids without a log
+    if (!ridingLog && Math.abs(this.playerPos.x) < RIVER_HALF_WIDTH - 0.3 && this.playerPos.z < SAWMILL_POS.z - 2) {
+      this.playerPos.z += 1.6 * dt;
+    }
+
+    // Clamp to active zone perimeter
+    const maxR = getZoneBounds(this.currentZone).outerRadius - 1.2;
+    const dist = Math.hypot(this.playerPos.x, this.playerPos.z);
+    if (dist > maxR) {
+      this.playerPos.x = (this.playerPos.x / dist) * maxR;
+      this.playerPos.z = (this.playerPos.z / dist) * maxR;
+    }
+
+    // Vertical jump physics
+    if (!this.grounded) {
+      this.verticalVel -= 16 * dt;
+      this.playerPos.y += this.verticalVel * dt;
+      if (this.playerPos.y <= 0) {
+        this.playerPos.y = 0;
+        this.verticalVel = 0;
+        this.grounded = true;
+      }
+    } else if (ridingLog) {
+      this.playerPos.y = 0.25;
+    } else {
+      this.playerPos.y = 0;
+    }
+
+    this.playerRig.root.position.copy(this.playerPos);
+    this.playerRig.root.rotation.y = this.playerYaw;
+  }
+
+  private updateCamera(dt: number) {
+    const fwd = this._fwd.set(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
+    if (this.povMode === 'first') {
+      this.camera.position.set(this.playerPos.x, this.playerPos.y + 1.68, this.playerPos.z);
+      this.camera.rotation.y = this.camYaw;
+      this.camera.rotation.x = THREE.MathUtils.clamp(this.camPitch + 0.08, -0.55, 0.35);
+      this.camPosSmooth.copy(this.camera.position);
+      this.skyMesh.position.set(this.camera.position.x, 0, this.camera.position.z);
+      this.camera.updateMatrixWorld();
+      return;
+    }
+
+    const alpha = 1 - Math.exp(-10 * dt);
+    const desiredPos = this._desiredPos;
+    const desiredLook = this._desiredLook;
+
+    if (this.povMode === 'second') {
+      const right = this._right.set(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw));
+      desiredPos
+        .copy(this.playerPos)
+        .addScaledVector(fwd, 5.2)
+        .addScaledVector(right, 2.4)
+        .setY(this.playerPos.y + Math.max(2.4, 3.8 - this.camPitch * 2.4));
+      desiredLook.copy(this.playerPos).addScaledVector(fwd, 1.2).setY(this.playerPos.y + 1.1);
+    } else {
+      desiredPos
+        .copy(this.playerPos)
+        .addScaledVector(fwd, -7.2)
+        .setY(this.playerPos.y + Math.max(2.2, 4.4 - this.camPitch * 4.2));
+      desiredLook.copy(this.playerPos).addScaledVector(fwd, 2.8).setY(this.playerPos.y + 1.0);
+    }
+
+    this.camPosSmooth.lerp(desiredPos, alpha);
+    this.camLookSmooth.lerp(desiredLook, alpha);
+    this.camera.position.copy(this.camPosSmooth);
+    this.camera.lookAt(this.camLookSmooth);
+    this.skyMesh.position.set(this.camera.position.x, 0, this.camera.position.z);
+    this.camera.updateMatrixWorld();
+  }
+
+  private updateShadowFrustum() {
+    if (!this.sunLight) return;
+    const frustumW = (this.isLowPowerMobile ? 24 : 32) * 2;
+    const size = this.isLowPowerMobile ? 512 : 1024;
+    const texel = frustumW / size;
+    const sx = Math.round(this.playerPos.x / texel) * texel;
+    const sz = Math.round(this.playerPos.z / texel) * texel;
+    if (sx === this.lastShadowX && sz === this.lastShadowZ) return;
+    this.lastShadowX = sx;
+    this.lastShadowZ = sz;
+    this.sunLight.target.position.set(sx, 0, sz);
+    this.sunLight.target.updateMatrixWorld();
+    this.sunLight.position.set(sx + 42, 36, sz + 32);
+  }
+
+  private updateChopping(dt: number) {
+    const activeChop =
+      this.isChoppingInput ||
+      this.autoChop ||
+      this.keys.has('KeyE') ||
+      this.touchChopping;
+    if (!activeChop) {
+      this.isChoppingNow = false;
+      return;
+    }
+
+    const aimX = -Math.sin(this.playerYaw);
+    const aimZ = -Math.cos(this.playerYaw);
+    const coneMult = 1 + (this.skills.fell_domino || 0) * 0.25;
+
+    const { damageDone, felledTrees, changedByZone } = this.field.chopAt(
+      this.currentZone,
+      this.playerPos.x,
+      this.playerPos.z,
+      this.getEffectiveReach(),
+      this.getEffectiveChopPower() * dt,
+      aimX,
+      aimZ,
+      coneMult,
+    );
+
+    if (damageDone > 0) {
+      this.isChoppingNow = true;
+      soundEngine.playChopTick(TOOL_MAP[this.equippedTool].isMotorized);
+
+      for (const [z, indices] of changedByZone.entries()) {
+        const data = this.field.zones.get(z);
+        const slot = this.renderedZones.get(z);
+        if (!data || !slot) continue;
+        for (const idx of indices) {
+          this.updateSingleTree(data, slot, idx);
+        }
+        slot.trunkMesh.instanceMatrix.needsUpdate = true;
+        slot.crownMesh.instanceMatrix.needsUpdate = true;
+      }
+
+      if (felledTrees.length > 0) {
+        let maxDepth = 1;
+        for (const ft of felledTrees) {
+          if (ft.chainDepth > maxDepth) maxDepth = ft.chainDepth;
+          if (this.fallingTrees.length < this.MAX_FALLING) {
+            this.fallingTrees.push({
+              x: ft.x,
+              z: ft.z,
+              scale: ft.scale,
+              dirX: ft.fallDirX,
+              dirZ: ft.fallDirZ,
+              progress: 0,
+              logsYield: ft.logsYield,
+              valueMult: this.field.zones.get(ft.zone)?.logValueMult ?? 1,
+            });
+          }
+          this.spawnParticles(ft.x, ft.z, 3, 0x854d0e);
+        }
+        this.dominoCombo = Math.min(8, Math.max(this.dominoCombo, felledTrees.length, maxDepth));
+        this.dominoTimer = 3.0;
+        if (this.dominoCombo > this.bestDominoChain) this.bestDominoChain = this.dominoCombo;
+        soundEngine.playTreeFall(this.dominoCombo);
+        if (felledTrees.length >= 2) {
+          this.onToast({
+            title: `DOMINO FELL x${felledTrees.length}!`,
+            subtitle: 'Chain collapse sends bonus timber into the rapids!',
+            tone: 'amber',
+          });
+        }
+      } else {
+        this.spawnParticles(
+          this.playerPos.x + aimX * 1.1,
+          this.playerPos.z + aimZ * 1.1,
+          1,
+          0xd97706,
+        );
+      }
+
+      this.clearedPctCache = this.field.getZoneClearedPct(this.currentZone);
+      this.checkZoneCompletion();
+    } else {
+      this.isChoppingNow = false;
+    }
+  }
+
+  private updateFallingTrees(dt: number) {
+    if (this.fallingTrees.length === 0) {
+      if (this.fallingTrunkMesh.count !== 0) {
+        this.fallingTrunkMesh.count = 0;
+        this.fallingCrownMesh.count = 0;
+      }
+      return;
+    }
+
+    for (let i = this.fallingTrees.length - 1; i >= 0; i--) {
+      const f = this.fallingTrees[i];
+      f.progress += dt * 2.1;
+      if (f.progress >= 1.0) {
+        // Spawn rolling logs toward river!
+        this.spawnTimberLogs(f);
+        this.fallingTrees[i] = this.fallingTrees[this.fallingTrees.length - 1];
+        this.fallingTrees.pop();
+      }
+    }
+
+    const cnt = this.fallingTrees.length;
+    this.fallingTrunkMesh.count = cnt;
+    this.fallingCrownMesh.count = cnt;
+    for (let i = 0; i < cnt; i++) {
+      const f = this.fallingTrees[i];
+      const angle = (f.progress * f.progress) * (Math.PI / 2);
+      const yaw = Math.atan2(f.dirX, f.dirZ);
+      this.dummy.position.set(f.x, 0.1, f.z);
+      this.dummy.rotation.order = 'YXZ';
+      this.dummy.rotation.set(angle, yaw, 0);
+      this.dummy.scale.set(f.scale, f.scale, f.scale);
+      this.dummy.updateMatrix();
+      this.dummy.rotation.order = 'XYZ';
+      this.fallingTrunkMesh.setMatrixAt(i, this.dummy.matrix);
+      this.fallingCrownMesh.setMatrixAt(i, this.dummy.matrix);
+    }
+    this.fallingTrunkMesh.instanceMatrix.needsUpdate = true;
+    this.fallingCrownMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  private spawnTimberLogs(f: FallingTreeAnim) {
+    const autoPush = (this.skills.riv_autopush || 0) >= 1;
+    const dominoMult = 1 + Math.max(0, this.dominoCombo - 1) * 0.25;
+    for (let k = 0; k < f.logsYield; k++) {
+      const lx = f.x + f.dirX * (1.8 + k * 1.4);
+      const lz = f.z + f.dirZ * (1.8 + k * 1.4);
+      const cap = this.getCarryCapacity();
+      if (!autoPush && this.carriedLogs < cap && Math.hypot(lx - this.playerPos.x, lz - this.playerPos.z) < 4.5) {
+        this.carriedLogs += 1;
+        continue;
+      }
+      // Find inactive log slot
+      let slot: TimberLog | null = null;
+      for (let i = 0; i < this.logs.length; i++) {
+        if (!this.logs[i].active) {
+          slot = this.logs[i];
+          break;
+        }
+      }
+      if (!slot) continue;
+      slot.active = true;
+      slot.x = autoPush ? (lx > 0 ? 1.5 : -1.5) : lx;
+      slot.z = lz;
+      slot.y = 0.24;
+      const toRiverX = slot.x > 0 ? -1 : 1;
+      slot.vx = autoPush ? 0 : toRiverX * 5.2;
+      slot.vz = 1.5;
+      slot.yaw = Math.random() * Math.PI;
+      slot.valueMult = f.valueMult;
+      slot.dominoMult = dominoMult;
+    }
+  }
+
+  private updateRiverLogs(dt: number) {
+    const currentSpeed = 4.8 * (1 + (this.skills.riv_current || 0) * 0.2);
+    const dodgeStrength = 2.4 + (this.skills.riv_skim || 0) * 1.8;
+    let activeCount = 0;
+
+    for (let i = 0; i < this.logs.length; i++) {
+      const l = this.logs[i];
+      if (!l.active) continue;
+
+      const inRiver = Math.abs(l.x) <= RIVER_HALF_WIDTH;
+      if (!inRiver) {
+        // Roll down bank toward river or player nudge
+        const toRiver = l.x > 0 ? -1 : 1;
+        l.vx += toRiver * 6.5 * dt;
+        l.vx *= Math.exp(-2.5 * dt);
+        l.x += l.vx * dt;
+        l.z += l.vz * dt;
+        l.vz *= Math.exp(-3 * dt);
+        if (Math.abs(l.x) <= RIVER_HALF_WIDTH) {
+          soundEngine.playSplash();
+        }
+      } else {
+        // Rushing river current South (+Z) toward Sawmill!
+        l.vz = currentSpeed;
+        l.vx *= Math.exp(-3.0 * dt);
+        // Check river rock collisions
+        for (let rIdx = 0; rIdx < this.envProps.riverRocks.length; rIdx++) {
+          const rock = this.envProps.riverRocks[rIdx];
+          const dx = l.x - rock.x;
+          const dz = l.z - rock.z;
+          const minD = rock.radius + 0.55;
+          if (dx * dx + dz * dz < minD * minD) {
+            const steer = dx >= 0 ? 1 : -1;
+            l.vx += steer * dodgeStrength * dt * 8;
+            l.vz *= 0.65;
+          }
+        }
+        // Player nudging nearby river logs
+        const pdx = l.x - this.playerPos.x;
+        const pdz = l.z - this.playerPos.z;
+        if (pdx * pdx + pdz * pdz < 2.2 * 2.2) {
+          l.vx += (l.x > 0 ? -0.4 : 0.4) * dt * 6;
+          l.vz += 2.2 * dt;
+        }
+        l.x = THREE.MathUtils.clamp(l.x + l.vx * dt, -RIVER_HALF_WIDTH + 0.4, RIVER_HALF_WIDTH - 0.4);
+        l.z += l.vz * dt;
+      }
+
+      // Check Sawmill arrival!
+      if (l.z >= SAWMILL_POS.z - 2.0 && Math.abs(l.x) <= 5.5) {
+        l.active = false;
+        const payout = this.getEffectiveLogValue() * l.valueMult * l.dominoMult;
+        this.cash += payout;
+        this.totalEarned += payout;
+        this.totalLogsDelivered += 1;
+        this.grantXp(4.5);
+        soundEngine.playSawmillCash();
+        this.spawnParticles(SAWMILL_POS.x, SAWMILL_POS.z - 1.5, 2, 0x34d399);
+        this.checkZoneCompletion();
+        continue;
+      }
+
+      // Pick up bank logs into sling if nearby and sling has room
+      if (!inRiver && this.carriedLogs < this.getCarryCapacity()) {
+        if (Math.hypot(l.x - this.playerPos.x, l.z - this.playerPos.z) < 2.1) {
+          l.active = false;
+          this.carriedLogs += 1;
+          continue;
+        }
+      }
+
+      this.dummy.position.set(l.x, inRiver ? 0.14 : 0.24, l.z);
+      this.dummy.rotation.set(0, inRiver ? 0.12 * Math.sin(l.z * 0.5) : l.yaw, 0);
+      this.dummy.scale.set(1, 1, 1);
+      this.dummy.updateMatrix();
+      this.logMesh.setMatrixAt(activeCount++, this.dummy.matrix);
+    }
+
+    this.logMesh.count = activeCount;
+    if (activeCount > 0) {
+      this.logMesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  private updateCrew(dt: number, elapsed: number) {
+    const opts = this._crewOpts;
+    opts.enabled = this.hasBeaverCrew;
+    opts.speed = 6.5 * (1 + (this.crewUpgrades.crewSpeed || 0) * 0.25);
+    opts.perTripLogs = 1 + (this.crewUpgrades.crewStrength || 0);
+    opts.playerX = this.playerPos.x;
+    opts.playerZ = this.playerPos.z;
+    opts.carriedLogs = this.carriedLogs;
+    this.crew.update(dt, elapsed, opts);
+  }
+
+  private updateRelics(dt: number, elapsed: number) {
+    const hasFlare = (this.skills.trail_beacon || 0) >= 1;
+    this.relicCheckTimer += dt;
+    const check = this.relicCheckTimer >= 0.35;
+    if (check) this.relicCheckTimer = 0;
+
+    const maxR = getZoneBounds(this.currentZone).outerRadius;
+
+    for (const r of this.relics) {
+      if (r.collected) continue;
+      const entry = this.relicMeshes.get(r.def.id);
+      if (!entry) continue;
+
+      const inZone = Math.hypot(r.x, r.z) <= maxR;
+      entry.beacon.visible = hasFlare && inZone;
+
+      if (!r.revealed && check && inZone) {
+        if (this.field.getLocalTreeDensityAt(r.x, r.z, this.currentZone) <= 0.25) {
+          r.revealed = true;
+          this.onToast({
+            title: `Camp Relic Uncovered: ${r.def.name}!`,
+            subtitle: 'Walk over it to claim your reward!',
+            tone: 'amber',
+          });
+        }
+      }
+
+      if (r.revealed) {
+        entry.group.visible = true;
+        entry.group.rotation.y = elapsed * 1.6;
+        entry.group.position.y = 0.55 + Math.sin(elapsed * 2.8) * 0.1;
+
+        if (Math.hypot(this.playerPos.x - r.x, this.playerPos.z - r.z) <= 2.6) {
+          r.collected = true;
+          this.foundRelicIds.add(r.def.id);
+          entry.group.visible = false;
+          entry.beacon.visible = false;
+
+          const mult = 1 + (this.skills.mill_relic || 0) * 0.35;
+          const cashReward = Math.round(r.def.rewardCash * mult);
+          this.cash += cashReward;
+          this.totalEarned += cashReward;
+          this.grantXp(r.def.rewardXp);
+          soundEngine.playRelic();
+
+          this.onToast({
+            title: `Recovered: ${r.def.name}`,
+            subtitle: `+$${cashReward} & +${r.def.rewardXp} XP • "${r.def.lore}"`,
+            tone: 'emerald',
+          });
+          this.checkZoneCompletion();
+          this.saveGame();
+          this.emitStats();
+        }
+      }
+    }
+  }
+
+  private updateEnvironment(dt: number, elapsed: number) {
+    this.envProps.sawBlade.rotation.x += dt * 10;
+    this.envProps.clouds.position.x = Math.sin(elapsed * 0.025) * 20;
+    (this.envProps.millRing.material as THREE.MeshBasicMaterial).opacity =
+      0.4 + Math.sin(elapsed * 3) * 0.18;
+
+    this.riverTex.offset.y = -(elapsed * 0.85) % 1;
+
+    this.envProps.millBoard.update(
+      this.totalLogsDelivered,
+      this.getEffectiveLogValue(),
+      this.clearedPctCache,
+      this.bestDominoChain,
+    );
+  }
+
+  private spawnParticles(wx: number, wz: number, count: number, colorHex: number) {
+    for (let i = 0; i < count; i++) {
+      const slot =
+        this.particleCount < this.MAX_PARTICLES
+          ? this.particleCount++
+          : Math.floor(Math.random() * this.MAX_PARTICLES);
+      const p = this.particles[slot];
+      p.x = wx + (Math.random() - 0.5) * 1.0;
+      p.y = 0.5 + Math.random() * 0.7;
+      p.z = wz + (Math.random() - 0.5) * 1.0;
+      p.vx = (Math.random() - 0.5) * 2.8;
+      p.vy = 1.8 + Math.random() * 2.4;
+      p.vz = (Math.random() - 0.5) * 2.8;
+      p.life = 0;
+      p.maxLife = 0.38 + Math.random() * 0.35;
+      p.colorHex = colorHex;
+    }
+  }
+
+  private updateParticles(dt: number) {
+    if (this.particleCount === 0) return;
+    for (let i = this.particleCount - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.life += dt;
+      if (p.life >= p.maxLife) {
+        const lastIdx = this.particleCount - 1;
+        if (i !== lastIdx) {
+          const tmp = this.particles[i];
+          this.particles[i] = this.particles[lastIdx];
+          this.particles[lastIdx] = tmp;
+        }
+        this.particleCount = lastIdx;
+        continue;
+      }
+      p.vy -= 7.5 * dt;
+      p.x += p.vx * dt;
+      p.y = Math.max(0.04, p.y + p.vy * dt);
+      p.z += p.vz * dt;
+    }
+
+    this.particleMesh.count = this.particleCount;
+    for (let i = 0; i < this.particleCount; i++) {
+      const p = this.particles[i];
+      const s = 1 - p.life / p.maxLife;
+      this.dummy.position.set(p.x, p.y, p.z);
+      this.dummy.rotation.set(p.life * 6, p.life * 4, 0);
+      this.dummy.scale.set(s, s, s);
+      this.dummy.updateMatrix();
+      this.particleMesh.setMatrixAt(i, this.dummy.matrix);
+      this._pColor.setHex(p.colorHex);
+      this.particleMesh.setColorAt(i, this._pColor);
+    }
+
+    if (this.particleCount > 0) {
+      this.particleMesh.instanceMatrix.needsUpdate = true;
+      if (this.particleMesh.instanceColor) this.particleMesh.instanceColor.needsUpdate = true;
+    }
+  }
+
+  private emitStats() {
+    const distMill = Math.hypot(
+      this.playerPos.x - SAWMILL_POS.x,
+      this.playerPos.z - SAWMILL_POS.z,
+    );
+    const maxR = getZoneBounds(this.currentZone).outerRadius;
+
+    let nearestRelic: number | null = null;
+    if ((this.skills.trail_sonar || 0) >= 1) {
+      const sonarMax = this.skills.trail_sonar >= 2 ? 32 : 18;
+      let best = Number.POSITIVE_INFINITY;
+      for (const r of this.relics) {
+        if (r.collected || Math.hypot(r.x, r.z) > maxR) continue;
+        const d = Math.hypot(this.playerPos.x - r.x, this.playerPos.z - r.z);
+        if (d <= sonarMax && d < best) best = d;
+      }
+      if (best < Number.POSITIVE_INFINITY) nearestRelic = best;
+    }
+
+    let riverLogs = 0;
+    for (let i = 0; i < this.logs.length; i++) {
+      if (this.logs[i].active) riverLogs++;
+    }
+
+    this.onStatsUpdate({
+      cash: this.cash,
+      totalEarned: this.totalEarned,
+      totalLogsDelivered: this.totalLogsDelivered,
+      carriedLogs: this.carriedLogs,
+      carryCapacity: this.getCarryCapacity(),
+      riverLogsCount: riverLogs,
+      zoneClearedPct: this.clearedPctCache,
+      currentZone: this.currentZone,
+      totalZones: TOTAL_ZONES,
+      zoneUnlockCost: getZoneUnlockCost(this.currentZone),
+      pendingZoneUnlock: this.pendingZoneUnlock,
+      allZonesCleared: this.allZonesCleared,
+      level: this.level,
+      xp: this.xp,
+      xpToNext: xpNeededForLevel(this.level),
+      skillPoints: this.skillPoints,
+      equippedTool: this.equippedTool,
+      unlockedTools: Array.from(this.unlockedTools),
+      upgrades: { ...this.upgrades },
+      hasBeaverCrew: this.hasBeaverCrew,
+      crewUpgrades: { ...this.crewUpgrades },
+      crewStateLabel: this.crew.getStateLabel(),
+      crewCycles: this.crew.cyclesCompleted,
+      skills: { ...this.skills },
+      foundRelicIds: Array.from(this.foundRelicIds),
+      nearSawmill: distMill <= SAWMILL_INTERACT_RADIUS,
+      nearRelicDistance: nearestRelic,
+      surgeActive: this.surgeActive,
+      surgeCooldown: this.surgeCooldown,
+      isPlaying: this.isActivePlay(),
+      isTouchDevice: this.isTouchDevice,
+      povMode: this.povMode,
+      effectiveChopPower: this.getEffectiveChopPower(),
+      effectiveReach: this.getEffectiveReach(),
+      effectiveLogValue: this.getEffectiveLogValue(),
+      effectiveSpeed: this.getEffectiveSpeed(),
+      dominoCombo: this.dominoCombo,
+      bestDominoChain: this.bestDominoChain,
+      playerX: this.playerPos.x,
+      playerZ: this.playerPos.z,
+      playerYaw: this.playerYaw,
+      zoneRadius: maxR,
+      sawmillDistance: distMill,
+    });
+  }
+}
