@@ -51,27 +51,44 @@ describe('ForestField, Domino Felling & BeaverCrew Math', () => {
     expect(rz1.hp[2]).toBeGreaterThan(0);
   });
 
-  it('chops trees and triggers domino chain-falls along aim direction', () => {
-    const field = new ForestField();
-    const z1 = field.zones.get(1)!;
-    // Place tree 1 directly downstream in front of tree 0 so tree 0 knocks down tree 1!
-    const x0 = z1.posX[0];
-    const z0 = z1.posZ[0];
-    z1.posX[1] = x0;
-    z1.posZ[1] = z0 - 2.5;
-    // Rebuild bucket for tree 1 by creating a clean test or simply placing tree 1 in same cell:
-    const cellX = Math.floor(x0 / 3.2);
-    const cellZ = Math.floor(z0 / 3.2);
-    z1.posX[1] = cellX * 3.2 + 1.5;
-    z1.posZ[1] = cellZ * 3.2 + 1.5;
-    z1.posX[0] = cellX * 3.2 + 1.5;
-    z1.posZ[0] = cellZ * 3.2 + 3.0;
-    z1.hp[0] = 1.0;
-    z1.hp[1] = 2.0;
+  it('respects exact dominoExtraCount skill ranks (0 -> 1 tree, 1 -> +1, 2 -> +2, 3 -> +3 without row chains)', () => {
+    const field0 = new ForestField();
+    const z0Data = field0.zones.get(1)!;
+    const baseCellX = Math.floor(z0Data.posX[0] / 3.2);
+    const baseCellZ = Math.floor(z0Data.posZ[0] / 3.2);
+    const originX = baseCellX * 3.2 + 1.6;
+    const originZ = baseCellZ * 3.2 + 1.6;
 
-    const res = field.chopAt(1, z1.posX[0], z1.posZ[0], 1.2, 2.0, 0, -1, 1.0);
-    expect(res.damageDone).toBeGreaterThan(0);
-    expect(res.felledTrees.length).toBeGreaterThanOrEqual(1);
+    // Place trees 1, 2, 3, 4 right beside tree 0 in the same spatial bucket
+    z0Data.posX[0] = originX;
+    z0Data.posZ[0] = originZ;
+    z0Data.hp[0] = 1.0;
+    for (let k = 1; k <= 4; k++) {
+      z0Data.posX[k] = originX + k * 0.6;
+      z0Data.posZ[k] = originZ - k * 0.4;
+      z0Data.hp[k] = 5.0;
+    }
+
+    // Rank 0 dominoExtraCount = 0: only direct target falls
+    const r0 = field0.chopAt(1, originX, originZ, 0.3, 1.5, 0, -1, 0);
+    expect(r0.damageDone).toBeGreaterThan(0);
+    expect(r0.felledTrees.length).toBe(1);
+
+    // Test ranks 1, 2, 3 on fresh fields
+    for (const rank of [1, 2, 3]) {
+      const f = new ForestField();
+      const zd = f.zones.get(1)!;
+      zd.posX[0] = originX;
+      zd.posZ[0] = originZ;
+      zd.hp[0] = 1.0;
+      for (let k = 1; k <= 4; k++) {
+        zd.posX[k] = originX + k * 0.6;
+        zd.posZ[k] = originZ - k * 0.4;
+        zd.hp[k] = 5.0;
+      }
+      const res = f.chopAt(1, originX, originZ, 0.3, 1.5, 0, -1, rank);
+      expect(res.felledTrees.length).toBe(1 + rank);
+    }
   });
 
   it('supports clearZone and 98.0% snap boundary', () => {

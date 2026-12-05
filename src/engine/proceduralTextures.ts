@@ -8,24 +8,38 @@ function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingCo
   return [canvas, ctx];
 }
 
+function makePixelTex(
+  canvas: HTMLCanvasElement,
+  repX = 1,
+  repY = 1,
+): THREE.CanvasTexture {
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repX, repY);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestMipmapLinearFilter;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export function createRiverWaterTexture(): THREE.CanvasTexture {
-  const size = 256;
+  const size = 128;
   const [canvas, ctx] = makeCanvas(size, size);
   ctx.fillStyle = '#0ea5e9';
   ctx.fillRect(0, 0, size, size);
 
-  // Seamless current streaks & whitewater foam flecks
-  for (let i = 0; i < 110; i++) {
-    const x = Math.random() * size;
-    const y = Math.random() * size;
-    const w = 3 + Math.random() * 5;
-    const h = 18 + Math.random() * 34;
-    ctx.fillStyle = i % 3 === 0 ? 'rgba(255, 255, 255, 0.34)' : 'rgba(186, 230, 253, 0.2)';
-    for (let ox = -size; ox <= size; ox += size) {
-      if (x + ox + w < 0 || x + ox > size) continue;
-      for (let oy = -size; oy <= size; oy += size) {
-        if (y + oy + h < 0 || y + oy > size) continue;
-        ctx.fillRect(x + ox, y + oy, w, h);
+  // Crisp blocky Hytale/Minecraft current pixels
+  for (let y = 0; y < size; y += 8) {
+    for (let x = 0; x < size; x += 8) {
+      const h = Math.sin(x * 0.4 + y * 0.25) * 43758.54;
+      const r = h - Math.floor(h);
+      if (r > 0.78) {
+        ctx.fillStyle = 'rgba(224, 242, 254, 0.42)';
+        ctx.fillRect(x, y, 4, 16);
+      } else if (r < 0.24) {
+        ctx.fillStyle = 'rgba(3, 105, 161, 0.35)';
+        ctx.fillRect(x, y, 8, 8);
       }
     }
   }
@@ -33,7 +47,8 @@ export function createRiverWaterTexture(): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(2, 26);
+  tex.repeat.set(2, 32);
+  tex.magFilter = THREE.NearestFilter;
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -51,41 +66,110 @@ export function createPineBarkTexture(): THREE.CanvasTexture {
       if ((x + y) % 16 === 0) {
         ctx.fillStyle = '#2d1607';
         ctx.fillRect(x + 1, y, 2, 5);
+      } else if ((x + y * 3) % 20 === 0) {
+        ctx.fillStyle = '#8b532e';
+        ctx.fillRect(x, y + 2, 3, 4);
       }
     }
   }
+  return makePixelTex(canvas, 1, 3);
+}
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.NearestMipmapLinearFilter;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+export function createPineNeedleTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(64, 64);
+  ctx.fillStyle = '#14532d';
+  ctx.fillRect(0, 0, 64, 64);
+
+  const greens = ['#166534', '#15803d', '#1e7f43', '#0f3d21', '#22c55e'];
+  for (let y = 0; y < 64; y += 4) {
+    for (let x = 0; x < 64; x += 4) {
+      const idx = Math.floor(Math.abs(Math.sin(x * 1.7 + y * 3.1) * 100)) % greens.length;
+      ctx.fillStyle = greens[idx];
+      ctx.fillRect(x, y, 4, 4);
+    }
+  }
+  return makePixelTex(canvas, 2, 2);
 }
 
 export function createSawmillPlankTexture(): THREE.CanvasTexture {
-  const [canvas, ctx] = makeCanvas(128, 128);
-  ctx.fillStyle = '#7c4a24';
-  ctx.fillRect(0, 0, 128, 128);
+  const [canvas, ctx] = makeCanvas(64, 64);
+  ctx.fillStyle = '#8f5930';
+  ctx.fillRect(0, 0, 64, 64);
 
-  const rows = 8;
-  const rh = 128 / rows;
-  for (let i = 0; i < rows; i++) {
-    const shade = (i % 3) * 10 - 10;
-    ctx.fillStyle = `rgb(${140 + shade}, ${84 + Math.floor(shade * 0.6)}, ${42 + Math.floor(shade * 0.4)})`;
-    ctx.fillRect(0, i * rh + 1, 128, rh - 2);
-    ctx.fillStyle = '#451a03';
-    ctx.fillRect(0, i * rh, 128, 1.5);
+  const colors = ['#a86b3a', '#8c552b', '#b57845', '#784520'];
+  for (let row = 0; row < 4; row++) {
+    const y = row * 16;
+    ctx.fillStyle = colors[row % colors.length];
+    ctx.fillRect(0, y, 64, 15);
+    for (let px = 0; px < 64; px += 4) {
+      if ((px + row * 7) % 12 === 0) {
+        ctx.fillStyle = '#5c3314';
+        ctx.fillRect(px, y + 4 + ((px * 3) % 8), 4, 2);
+      }
+    }
+    ctx.fillStyle = '#3d200a';
+    ctx.fillRect(0, y + 15, 64, 1);
   }
+  ctx.fillStyle = '#3d200a';
+  ctx.fillRect(31, 0, 1, 16);
+  ctx.fillRect(15, 16, 1, 16);
+  ctx.fillRect(47, 32, 1, 16);
+  ctx.fillRect(23, 48, 1, 16);
+  return makePixelTex(canvas, 2, 2);
+}
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.NearestMipmapLinearFilter;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+export function createCobbleTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(64, 64);
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(0, 0, 64, 64);
+
+  const stones = ['#64748b', '#475569', '#94a3b8', '#52525b'];
+  for (let y = 0; y < 64; y += 16) {
+    const off = (y / 16) % 2 === 0 ? 0 : 8;
+    for (let x = -8; x < 64; x += 16) {
+      ctx.fillStyle = stones[((x + y) / 16 + 4) % stones.length];
+      ctx.fillRect(x + off + 1, y + 1, 14, 14);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(x + off + 2, y + 2, 10, 2);
+    }
+  }
+  return makePixelTex(canvas, 2, 2);
+}
+
+export function createFlannelTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(32, 32);
+  ctx.fillStyle = '#991b1b';
+  ctx.fillRect(0, 0, 32, 32);
+
+  // Buffalo plaid voxel squares
+  ctx.fillStyle = '#450a0a';
+  for (let i = 0; i < 32; i += 8) {
+    ctx.fillRect(i, 0, 4, 32);
+    ctx.fillRect(0, i, 32, 4);
+  }
+  ctx.fillStyle = '#dc2626';
+  for (let y = 4; y < 32; y += 8) {
+    for (let x = 4; x < 32; x += 8) {
+      ctx.fillRect(x, y, 4, 4);
+    }
+  }
+  return makePixelTex(canvas, 1, 1);
+}
+
+export function createForestGrassTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(64, 64);
+  ctx.fillStyle = '#2d5a34';
+  ctx.fillRect(0, 0, 64, 64);
+
+  const tones = ['#366b3d', '#28522e', '#3f7846', '#224727'];
+  for (let y = 0; y < 64; y += 4) {
+    for (let x = 0; x < 64; x += 4) {
+      const idx = Math.floor(Math.abs(Math.sin(x * 0.9 + y * 2.3) * 50)) % tones.length;
+      ctx.fillStyle = tones[idx];
+      ctx.fillRect(x, y, 4, 4);
+    }
+  }
+  return makePixelTex(canvas, 96, 96);
 }
 
 export class SawmillDisplayBoard {
@@ -144,7 +228,7 @@ export class SawmillDisplayBoard {
 
     ctx.fillStyle = '#a7f3d0';
     ctx.font = 'bold 22px monospace';
-    ctx.fillText(`RIDGE: ${pctInt}%  •  MAX DOMINO: x${Math.max(1, bestChain)}`, 26, 218);
+    ctx.fillText(`RIDGE: ${pctInt}%  •  DOMINO MAX: x${Math.max(1, bestChain)}`, 26, 218);
 
     this.texture.needsUpdate = true;
   }

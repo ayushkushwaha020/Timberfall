@@ -64,12 +64,12 @@ export class ForestField {
   public readonly zones: Map<number, ZoneForestData> = new Map();
   private readonly _changedByZone = new Map<number, number[]>();
   private readonly _candidates: { zone: number; idx: number; dist: number }[] = [];
-  private readonly _dominoQueue: {
+  private readonly _dominoNeighbors: { zone: number; idx: number; dist: number; dirX: number; dirZ: number }[] = [];
+  private readonly _directFelled: {
     zone: number;
     idx: number;
     dirX: number;
     dirZ: number;
-    depth: number;
   }[] = [];
 
   constructor(savedZoneHp?: Record<number, number[]>) {
@@ -105,8 +105,8 @@ export class ForestField {
         if (Math.abs(wx) < RIVER_BANK_CLEAR) continue;
         if (Math.hypot(wx - SAWMILL_POS.x, wz - SAWMILL_POS.z) < SAWMILL_CLEAR_RADIUS) continue;
 
-        const sc = 0.85 + f1 * 0.55;
-        const initHp = (2.8 + f1 * 1.8) * (1 + (zone - 1) * 0.12);
+        const sc = 0.9 + f1 * 0.45;
+        const initHp = (5.4 + f1 * 3.2) * (1 + (zone - 1) * 0.16);
         items.push({ x: wx, z: wz, scale: sc, yaw: f2 * Math.PI * 2, hp: initHp });
       }
     }
@@ -245,7 +245,8 @@ export class ForestField {
   }
 
   /**
-   * Chops nearby standing trees and triggers physics-driven domino chain falls along aimDir.
+   * Chops nearby standing trees. When dominoExtraCount > 0 (1, 2, or 3 from Domino Fall skill),
+   * each felled tree also knocks down up to dominoExtraCount nearest surrounding trees without infinite chaining.
    */
   public chopAt(
     currentZone: number,
@@ -255,7 +256,7 @@ export class ForestField {
     damageBudget: number,
     aimDirX: number,
     aimDirZ: number,
-    dominoConeMult = 1.0,
+    dominoExtraCount = 0,
   ): {
     damageDone: number;
     felledTrees: FelledTreeEvent[];
@@ -298,15 +299,14 @@ export class ForestField {
     if (candidates.length === 0) return { damageDone: 0, felledTrees, changedByZone };
     candidates.sort((a, b) => a.dist - b.dist);
 
-    // Normalize aim vector
     const aimLen = Math.hypot(aimDirX, aimDirZ);
     const baseDirX = aimLen > 0.001 ? aimDirX / aimLen : 0;
     const baseDirZ = aimLen > 0.001 ? aimDirZ / aimLen : -1;
 
     let remBudget = damageBudget;
     let totalDamage = 0;
-    const dominoQueue = this._dominoQueue;
-    dominoQueue.length = 0;
+    const directFelled = this._directFelled;
+    directFelled.length = 0;
 
     for (const c of candidates) {
       if (remBudget <= 0.0001) break;
@@ -328,20 +328,19 @@ export class ForestField {
 
       if (data.hp[c.idx] <= 0.001) {
         data.hp[c.idx] = 0;
-        dominoQueue.push({
+        directFelled.push({
           zone: c.zone,
           idx: c.idx,
           dirX: baseDirX,
           dirZ: baseDirZ,
-          depth: 1,
         });
       }
     }
 
-    // Resolve domino chain falls!
-    let qHead = 0;
-    while (qHead < dominoQueue.length) {
-      const ev = dominoQueue[qHead++];
+    const extraLimit = Math.max(0, Math.min(3, Math.floor(dominoExtraCount)));
+    const neighbors = this._dominoNeighbors;
+
+    for (const ev of directFelled) {
       const data = this.zones.get(ev.zone)!;
       const tx = data.posX[ev.idx];
       const tz = data.posZ[ev.idx];
@@ -355,20 +354,20 @@ export class ForestField {
         scale: sc,
         fallDirX: ev.dirX,
         fallDirZ: ev.dirZ,
-        chainDepth: ev.depth,
+        chainDepth: 1,
         logsYield: sc > 1.15 ? 2 : 1,
       });
 
-      if (ev.depth >= 6) continue;
+      if (extraLimit <= 0) continue;
 
-      const reach = (4.8 * sc) * dominoConeMult;
+      const reach = 7.2 * sc;
       const dMinCx = Math.floor((tx - reach) / CELL_SIZE);
       const dMaxCx = Math.floor((tx + reach) / CELL_SIZE);
       const dMinCz = Math.floor((tz - reach) / CELL_SIZE);
       const dMaxCz = Math.floor((tz + reach) / CELL_SIZE);
       const reachSq = reach * reach;
-      const minDot = Math.max(0.35, 0.72 - (dominoConeMult - 1) * 0.25);
 
+      neighbors.length = 0;
       for (let zIdx = 1; zIdx <= currentZone; zIdx++) {
         const zData = this.zones.get(zIdx);
         if (!zData) continue;
@@ -382,29 +381,44 @@ export class ForestField {
               const dx = zData.posX[ni] - tx;
               const dz = zData.posZ[ni] - tz;
               const dSq = dx * dx + dz * dz;
-              if (dSq < 0.1 || dSq > reachSq) continue;
+              if (dSq < 0.05 || dSq > reachSq) continue;
               const d = Math.sqrt(dSq);
-              const dot = (dx / d) * ev.dirX + (dz / d) * ev.dirZ;
-              if (dot >= minDot) {
-                // Domino impact knocks the target tree down!
-                zData.hp[ni] = 0;
-                let list = changedByZone.get(zIdx);
-                if (!list) {
-                  list = [];
-                  changedByZone.set(zIdx, list);
-                }
-                list.push(ni);
-                dominoQueue.push({
-                  zone: zIdx,
-                  idx: ni,
-                  dirX: dx / d,
-                  dirZ: dz / d,
-                  depth: ev.depth + 1,
-                });
-              }
+              neighbors.push({
+                zone: zIdx,
+                idx: ni,
+                dist: d,
+                dirX: dx / d,
+                dirZ: dz / d,
+              });
             }
           }
         }
+      }
+
+      neighbors.sort((a, b) => a.dist - b.dist);
+      const takeCount = Math.min(extraLimit, neighbors.length);
+      for (let n = 0; n < takeCount; n++) {
+        const nb = neighbors[n];
+        const zData = this.zones.get(nb.zone)!;
+        zData.hp[nb.idx] = 0;
+        let list = changedByZone.get(nb.zone);
+        if (!list) {
+          list = [];
+          changedByZone.set(nb.zone, list);
+        }
+        list.push(nb.idx);
+
+        felledTrees.push({
+          zone: nb.zone,
+          idx: nb.idx,
+          x: zData.posX[nb.idx],
+          z: zData.posZ[nb.idx],
+          scale: zData.scale[nb.idx],
+          fallDirX: nb.dirX,
+          fallDirZ: nb.dirZ,
+          chainDepth: 2,
+          logsYield: zData.scale[nb.idx] > 1.15 ? 2 : 1,
+        });
       }
     }
 

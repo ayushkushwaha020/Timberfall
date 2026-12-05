@@ -33,7 +33,12 @@ import {
   ZoneForestData,
 } from './forestField';
 import { buildForestEnvironment, ForestEnvironmentProps, LumberjackRig } from './lumberProps';
-import { createPineBarkTexture, createRiverWaterTexture } from './proceduralTextures';
+import {
+  createForestGrassTexture,
+  createPineBarkTexture,
+  createPineNeedleTexture,
+  createRiverWaterTexture,
+} from './proceduralTextures';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 interface SaveState {
@@ -82,10 +87,12 @@ interface TimberLog {
   y: number;
   z: number;
   vx: number;
+  vy: number;
   vz: number;
   yaw: number;
   valueMult: number;
   dominoMult: number;
+  pickupCooldown: number;
 }
 
 interface ChipParticle {
@@ -149,6 +156,8 @@ export class TimberfallScene {
   private riverMat!: THREE.MeshPhongMaterial | THREE.MeshLambertMaterial;
   private riverTex!: THREE.CanvasTexture;
   private barkTex!: THREE.CanvasTexture;
+  private needleTex!: THREE.CanvasTexture;
+  private grassTex!: THREE.CanvasTexture;
   private skyMesh!: THREE.Mesh;
   private sunLight!: THREE.DirectionalLight;
 
@@ -165,6 +174,7 @@ export class TimberfallScene {
   private fallingTrees: FallingTreeAnim[] = [];
   private fallingTrunkMesh!: THREE.InstancedMesh;
   private fallingCrownMesh!: THREE.InstancedMesh;
+  private dangerZoneMesh!: THREE.InstancedMesh;
   private readonly MAX_FALLING = 48;
 
   private logs: TimberLog[] = [];
@@ -245,6 +255,7 @@ export class TimberfallScene {
   // Timers & Combos
   private surgeActive = 0;
   private surgeCooldown = 0;
+  private stunnedTimer = 0;
   private coopAccum = 0;
   private dominoCombo = 0;
   private dominoTimer = 0;
@@ -267,6 +278,7 @@ export class TimberfallScene {
     reachRadius: 2.3,
     surgeActive: false,
     firstPerson: false,
+    stunned: false,
   };
 
   private readonly _crewOpts = {
@@ -606,6 +618,7 @@ export class TimberfallScene {
     this.foundRelicIds.clear();
     this.surgeActive = 0;
     this.surgeCooldown = 0;
+    this.stunnedTimer = 0;
     this.coopAccum = 0;
     this.dominoCombo = 0;
     this.dominoTimer = 0;
@@ -713,11 +726,12 @@ export class TimberfallScene {
     this.scene.add(sun.target);
     this.sunLight = sun;
 
-    // Forest floor with Minecraft-shader-inspired moss, wet riverbank & dappled sun-glint shader
+    // Forest floor with Hytale/Minecraft pixel-art grass, moss, wet riverbank & dappled sun-glint shader
     const groundGeo = new THREE.PlaneGeometry(860, 860, 1, 1);
     groundGeo.rotateX(-Math.PI / 2);
-    const groundMat = new THREE.MeshLambertMaterial({ color: 0x34673c });
-    groundMat.customProgramCacheKey = () => 'tf-forest-ground-v1';
+    this.grassTex = createForestGrassTexture();
+    const groundMat = new THREE.MeshLambertMaterial({ color: 0xffffff, map: this.grassTex });
+    groundMat.customProgramCacheKey = () => 'tf-forest-ground-v2';
     groundMat.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = this.windUniforms.uTime;
       shader.vertexShader = shader.vertexShader
@@ -825,24 +839,30 @@ export class TimberfallScene {
 
   private initTreeAndLogAssets() {
     this.barkTex = createPineBarkTexture();
-    this.trunkGeo = new THREE.CylinderGeometry(0.18, 0.3, 2.3, 7);
-    this.trunkGeo.translate(0, 1.15, 0);
+    this.needleTex = createPineNeedleTexture();
 
-    // 3-tier layered stylized pine crown for rich silhouette
-    const cBottom = new THREE.ConeGeometry(1.32, 1.8, 7);
-    cBottom.translate(0, 2.35, 0);
-    const cMid = new THREE.ConeGeometry(1.04, 1.65, 7);
-    cMid.translate(0, 3.4, 0);
-    const cTop = new THREE.ConeGeometry(0.72, 1.45, 7);
-    cTop.translate(0, 4.35, 0);
-    this.crownGeo = mergeGeometries([cBottom, cMid, cTop])!;
-    cBottom.dispose();
-    cMid.dispose();
-    cTop.dispose();
+    // Real-life timber pine trunk (5.2m trunk, base radius 0.42m; scales 8.7m-13.8m tall)
+    this.trunkGeo = new THREE.CylinderGeometry(0.18, 0.42, 5.2, 8);
+    this.trunkGeo.translate(0, 2.6, 0);
+
+    // 4-tier lush Hytale/Minecraft layered evergreen crown reaching y ~ 9.6m
+    const c1 = new THREE.ConeGeometry(2.18, 2.85, 8);
+    c1.translate(0, 3.85, 0);
+    const c2 = new THREE.ConeGeometry(1.78, 2.7, 8);
+    c2.translate(0, 5.45, 0);
+    const c3 = new THREE.ConeGeometry(1.34, 2.5, 8);
+    c3.translate(0, 6.95, 0);
+    const c4 = new THREE.ConeGeometry(0.86, 2.2, 8);
+    c4.translate(0, 8.45, 0);
+    this.crownGeo = mergeGeometries([c1, c2, c3, c4])!;
+    c1.dispose();
+    c2.dispose();
+    c3.dispose();
+    c4.dispose();
 
     this.trunkMat = new THREE.MeshLambertMaterial({ map: this.barkTex });
-    this.crownMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
-    this.crownMat.customProgramCacheKey = () => 'tf-pine-wind-v1';
+    this.crownMat = new THREE.MeshLambertMaterial({ color: 0xffffff, map: this.needleTex });
+    this.crownMat.customProgramCacheKey = () => 'tf-pine-wind-v2';
     this.crownMat.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = this.windUniforms.uTime;
       shader.vertexShader = shader.vertexShader
@@ -856,30 +876,49 @@ export class TimberfallScene {
           `vec3 transformed = vec3( position );
           #ifdef USE_INSTANCING
             vec3 tPos = instanceMatrix[3].xyz;
-            float hFrac = clamp((transformed.y - 1.5) / 3.0, 0.0, 1.0);
-            transformed.x += sin(uTime * 1.9 + tPos.x * 0.35 + tPos.z * 0.25) * 0.14 * hFrac;
+            float hFrac = clamp((transformed.y - 2.6) / 6.8, 0.0, 1.0);
+            transformed.x += sin(uTime * 1.9 + tPos.x * 0.35 + tPos.z * 0.25) * 0.24 * hFrac;
           #endif`,
         );
     };
 
-    // Falling tree animation pool
+    // Falling tree animation pool + ground danger warning strips
     this.fallingTrunkMesh = new THREE.InstancedMesh(this.trunkGeo, this.trunkMat, this.MAX_FALLING);
     this.fallingCrownMesh = new THREE.InstancedMesh(this.crownGeo, this.crownMat, this.MAX_FALLING);
     this.fallingTrunkMesh.frustumCulled = false;
     this.fallingCrownMesh.frustumCulled = false;
-    this._pColor.setHex(0x166534);
+    this._pColor.setHex(0xecfdf5);
     for (let i = 0; i < this.MAX_FALLING; i++) {
       this.fallingCrownMesh.setColorAt(i, this._pColor);
     }
     if (this.fallingCrownMesh.instanceColor) this.fallingCrownMesh.instanceColor.needsUpdate = true;
     this.fallingTrunkMesh.count = 0;
     this.fallingCrownMesh.count = 0;
-    this.scene.add(this.fallingTrunkMesh, this.fallingCrownMesh);
 
-    // Rolling / Floating Timber Logs pool
-    const logGeo = new THREE.CylinderGeometry(0.24, 0.24, 1.85, 8);
+    const dangerGeo = new THREE.PlaneGeometry(2.15, 1.0);
+    dangerGeo.rotateX(-Math.PI / 2);
+    dangerGeo.translate(0, 0, 0.5);
+    const dangerMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.44,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.dangerZoneMesh = new THREE.InstancedMesh(dangerGeo, dangerMat, this.MAX_FALLING);
+    this.dangerZoneMesh.frustumCulled = false;
+    this._pColor.setHex(0xf59e0b);
+    for (let i = 0; i < this.MAX_FALLING; i++) {
+      this.dangerZoneMesh.setColorAt(i, this._pColor);
+    }
+    if (this.dangerZoneMesh.instanceColor) this.dangerZoneMesh.instanceColor.needsUpdate = true;
+    this.dangerZoneMesh.count = 0;
+    this.scene.add(this.fallingTrunkMesh, this.fallingCrownMesh, this.dangerZoneMesh);
+
+    // Timber Logs pool (stationary on land until carried/tossed into rushing river!)
+    const logGeo = new THREE.CylinderGeometry(0.25, 0.27, 1.9, 8);
     logGeo.rotateX(Math.PI / 2);
-    const logMat = new THREE.MeshLambertMaterial({ color: 0x92400e });
+    const logMat = new THREE.MeshLambertMaterial({ color: 0xc2783a, map: this.barkTex });
     this.logMesh = new THREE.InstancedMesh(logGeo, logMat, this.MAX_LOGS);
     this.logMesh.frustumCulled = false;
     this.logMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -888,13 +927,15 @@ export class TimberfallScene {
       this.logs.push({
         active: false,
         x: 0,
-        y: 0.24,
+        y: 0.25,
         z: 0,
         vx: 0,
+        vy: 0,
         vz: 0,
         yaw: 0,
         valueMult: 1,
         dominoMult: 1,
+        pickupCooldown: 0,
       });
     }
     this.scene.add(this.logMesh);
@@ -926,7 +967,7 @@ export class TimberfallScene {
       crownMesh.castShadow = !this.isLowPowerMobile;
 
       const c = new THREE.Color();
-      const shades = [0x15803d, 0x166534, 0x1e7f43, 0x14532d];
+      const shades = [0xffffff, 0xeefcf3, 0xd1fae5, 0xdcfce7];
       for (let i = 0; i < data.count; i++) {
         c.setHex(shades[(i + z) % shades.length]);
         crownMesh.setColorAt(i, c);
@@ -1286,9 +1327,53 @@ export class TimberfallScene {
   }
 
   public triggerJump() {
+    if (this.stunnedTimer > 0) return;
     if (this.grounded && this.isActivePlay()) {
       this.verticalVel = 5.8;
       this.grounded = false;
+    }
+  }
+
+  public tossLogs() {
+    if (!this.isActivePlay() || this.stunnedTimer > 0 || this.carriedLogs <= 0) return;
+    const fwdX = -Math.sin(this.camYaw);
+    const fwdZ = -Math.cos(this.camYaw);
+    let tossed = 0;
+    const toToss = this.carriedLogs;
+
+    for (let k = 0; k < toToss; k++) {
+      let slot: TimberLog | null = null;
+      for (let i = 0; i < this.logs.length; i++) {
+        if (!this.logs[i].active) {
+          slot = this.logs[i];
+          break;
+        }
+      }
+      if (!slot) break;
+      const spread = (k - (toToss - 1) * 0.5) * 0.28;
+      const cosS = Math.cos(spread * 0.35);
+      const sinS = Math.sin(spread * 0.35);
+      const dirX = fwdX * cosS - fwdZ * sinS;
+      const dirZ = fwdX * sinS + fwdZ * cosS;
+      slot.active = true;
+      slot.x = this.playerPos.x + dirX * 1.15;
+      slot.z = this.playerPos.z + dirZ * 1.15;
+      slot.y = 1.15;
+      slot.vx = dirX * (9.8 + (k % 3) * 0.7);
+      slot.vy = 3.8 + (k % 2) * 0.6;
+      slot.vz = dirZ * (9.8 + (k % 3) * 0.7);
+      slot.yaw = Math.atan2(dirX, dirZ);
+      slot.valueMult = this.field.zones.get(this.currentZone)?.logValueMult ?? 1;
+      slot.dominoMult = 1 + Math.max(0, this.dominoCombo - 1) * 0.2;
+      slot.pickupCooldown = 0.85;
+      tossed += 1;
+    }
+
+    if (tossed > 0) {
+      this.carriedLogs -= tossed;
+      soundEngine.playChopTick(false);
+      this.spawnParticles(this.playerPos.x + fwdX * 1.2, this.playerPos.z + fwdZ * 1.2, 3, 0xd97706);
+      this.emitStats();
     }
   }
 
@@ -1508,6 +1593,7 @@ export class TimberfallScene {
     if (!this.isActivePlay()) return;
 
     if (e.code === 'KeyF') this.deliverAtSawmill();
+    else if (e.code === 'KeyG') this.tossLogs();
     else if (e.code === 'KeyQ') this.triggerSurge();
     else if (e.code === 'Space') this.triggerJump();
   };
@@ -1597,6 +1683,9 @@ export class TimberfallScene {
     this.contextLost = false;
     this.riverTex.needsUpdate = true;
     this.barkTex.needsUpdate = true;
+    this.needleTex.needsUpdate = true;
+    this.grassTex.needsUpdate = true;
+    this.playerRig.restoreTextures();
     this.envProps.restoreTextures();
     this.onContextLostChange?.(false);
     this.onResize();
@@ -1667,6 +1756,11 @@ export class TimberfallScene {
     this.crownMat?.dispose();
     this.fallingTrunkMesh?.dispose();
     this.fallingCrownMesh?.dispose();
+    if (this.dangerZoneMesh) {
+      this.dangerZoneMesh.geometry.dispose();
+      (this.dangerZoneMesh.material as THREE.Material).dispose();
+      this.dangerZoneMesh.dispose();
+    }
     if (this.logMesh) {
       this.logMesh.geometry.dispose();
       (this.logMesh.material as THREE.Material).dispose();
@@ -1677,6 +1771,8 @@ export class TimberfallScene {
     disposeObjectTree(this.riverMesh);
     this.riverTex?.dispose();
     this.barkTex?.dispose();
+    this.needleTex?.dispose();
+    this.grassTex?.dispose();
     disposeObjectTree(this.skyMesh);
     if (this.particleMesh) {
       this.particleMesh.geometry.dispose();
@@ -1735,6 +1831,7 @@ export class TimberfallScene {
     rOpts.reachRadius = this.getEffectiveReach();
     rOpts.surgeActive = this.surgeActive > 0;
     rOpts.firstPerson = this.povMode === 'first';
+    rOpts.stunned = this.stunnedTimer > 0;
     this.playerRig.update(dt, elapsed, rOpts);
 
     this.updateEnvironment(dt, elapsed);
@@ -1759,6 +1856,7 @@ export class TimberfallScene {
   };
 
   private updateTimers(dt: number) {
+    if (this.stunnedTimer > 0) this.stunnedTimer = Math.max(0, this.stunnedTimer - dt);
     if (this.surgeActive > 0) this.surgeActive = Math.max(0, this.surgeActive - dt);
     if (this.surgeCooldown > 0) this.surgeCooldown = Math.max(0, this.surgeCooldown - dt);
     if (this.dominoTimer > 0) {
@@ -1786,7 +1884,7 @@ export class TimberfallScene {
     const right = this._right.set(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw));
     const move = this._move.set(0, 0, 0);
 
-    if (this.isActivePlay()) {
+    if (this.isActivePlay() && this.stunnedTimer <= 0) {
       if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) move.add(fwd);
       if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) move.sub(fwd);
       if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) move.add(right);
@@ -1921,6 +2019,10 @@ export class TimberfallScene {
   }
 
   private updateChopping(dt: number) {
+    if (this.stunnedTimer > 0) {
+      this.isChoppingNow = false;
+      return;
+    }
     const activeChop =
       this.isChoppingInput ||
       this.autoChop ||
@@ -1933,7 +2035,7 @@ export class TimberfallScene {
 
     const aimX = -Math.sin(this.playerYaw);
     const aimZ = -Math.cos(this.playerYaw);
-    const coneMult = 1 + (this.skills.fell_domino || 0) * 0.25;
+    const dominoExtra = this.skills.fell_domino || 0;
 
     const { damageDone, felledTrees, changedByZone } = this.field.chopAt(
       this.currentZone,
@@ -1943,7 +2045,7 @@ export class TimberfallScene {
       this.getEffectiveChopPower() * dt,
       aimX,
       aimZ,
-      coneMult,
+      dominoExtra,
     );
 
     if (damageDone > 0) {
@@ -1987,7 +2089,7 @@ export class TimberfallScene {
         if (felledTrees.length >= 2) {
           this.onToast({
             title: `DOMINO FELL x${felledTrees.length}!`,
-            subtitle: 'Chain collapse sends bonus timber into the rapids!',
+            subtitle: 'Step clear of the amber fall zones!',
             tone: 'amber',
           });
         }
@@ -2012,15 +2114,55 @@ export class TimberfallScene {
       if (this.fallingTrunkMesh.count !== 0) {
         this.fallingTrunkMesh.count = 0;
         this.fallingCrownMesh.count = 0;
+        this.dangerZoneMesh.count = 0;
       }
       return;
     }
 
+    const maxR = getZoneBounds(this.currentZone).outerRadius - 1.2;
+
     for (let i = this.fallingTrees.length - 1; i >= 0; i--) {
       const f = this.fallingTrees[i];
-      f.progress += dt * 2.1;
+      // Slow 2.0-second visible fall so player can read the fall corridor and dodge!
+      f.progress += dt * 0.5;
       if (f.progress >= 1.0) {
-        // Spawn rolling logs toward river!
+        // Check if player got struck inside the falling trunk corridor
+        const dx = this.playerPos.x - f.x;
+        const dz = this.playerPos.z - f.z;
+        const trunkLen = 9.5 * f.scale;
+        const along = dx * f.dirX + dz * f.dirZ;
+        const perp = dx * -f.dirZ + dz * f.dirX;
+        if (along >= 0.85 && along <= trunkLen && Math.abs(perp) <= 1.25) {
+          const knockSide = perp >= 0 ? 1 : -1;
+          this.playerPos.x += -f.dirZ * knockSide * 2.2;
+          this.playerPos.z += f.dirX * knockSide * 2.2;
+          const pDist = Math.hypot(this.playerPos.x, this.playerPos.z);
+          if (pDist > maxR) {
+            this.playerPos.x = (this.playerPos.x / pDist) * maxR;
+            this.playerPos.z = (this.playerPos.z / pDist) * maxR;
+          }
+          if (this.carriedLogs > 0) {
+            this.carriedLogs -= 1;
+            this.dropSingleLog(
+              this.playerPos.x - f.dirZ * knockSide * 1.1,
+              this.playerPos.z + f.dirX * knockSide * 1.1,
+              f.valueMult,
+              1.4,
+            );
+          }
+          this.stunnedTimer = Math.max(this.stunnedTimer, 1.5);
+          this.isChoppingNow = false;
+          this.camPosSmooth.y = Math.max(1.2, this.camPosSmooth.y - 0.5);
+          soundEngine.playTreeFall(2);
+          this.spawnParticles(this.playerPos.x, this.playerPos.z, 8, 0xef4444);
+          this.onToast({
+            title: 'CRUSHED BY FALLING TIMBER!',
+            subtitle: 'Dodge the warning strip! Stunned 1.5s & dropped 1 log.',
+            tone: 'rose',
+          });
+        }
+
+        // Ground impact leaves stationary logs alongside trunk
         this.spawnTimberLogs(f);
         this.fallingTrees[i] = this.fallingTrees[this.fallingTrees.length - 1];
         this.fallingTrees.pop();
@@ -2030,9 +2172,11 @@ export class TimberfallScene {
     const cnt = this.fallingTrees.length;
     this.fallingTrunkMesh.count = cnt;
     this.fallingCrownMesh.count = cnt;
+    this.dangerZoneMesh.count = cnt;
     for (let i = 0; i < cnt; i++) {
       const f = this.fallingTrees[i];
-      const angle = (f.progress * f.progress) * (Math.PI / 2);
+      const t = f.progress;
+      const angle = t * t * (0.25 + 0.75 * t) * (Math.PI / 2);
       const yaw = Math.atan2(f.dirX, f.dirZ);
       this.dummy.position.set(f.x, 0.1, f.z);
       this.dummy.rotation.order = 'YXZ';
@@ -2042,23 +2186,51 @@ export class TimberfallScene {
       this.dummy.rotation.order = 'XYZ';
       this.fallingTrunkMesh.setMatrixAt(i, this.dummy.matrix);
       this.fallingCrownMesh.setMatrixAt(i, this.dummy.matrix);
+
+      // Ground danger strip ahead of falling tree (amber -> crimson near impact)
+      this.dummy.position.set(f.x, 0.08, f.z);
+      this.dummy.rotation.set(0, yaw, 0);
+      this.dummy.scale.set(0.95 + f.scale * 0.15, 1, 9.5 * f.scale);
+      this.dummy.updateMatrix();
+      this.dangerZoneMesh.setMatrixAt(i, this.dummy.matrix);
+      this._pColor.setHex(t >= 0.62 ? 0xef4444 : 0xf59e0b);
+      this.dangerZoneMesh.setColorAt(i, this._pColor);
     }
     this.fallingTrunkMesh.instanceMatrix.needsUpdate = true;
     this.fallingCrownMesh.instanceMatrix.needsUpdate = true;
+    this.dangerZoneMesh.instanceMatrix.needsUpdate = true;
+    if (this.dangerZoneMesh.instanceColor) this.dangerZoneMesh.instanceColor.needsUpdate = true;
+  }
+
+  private dropSingleLog(x: number, z: number, valueMult: number, pickupCooldown: number) {
+    let slot: TimberLog | null = null;
+    for (let i = 0; i < this.logs.length; i++) {
+      if (!this.logs[i].active) {
+        slot = this.logs[i];
+        break;
+      }
+    }
+    if (!slot) return;
+    slot.active = true;
+    slot.x = x;
+    slot.y = 0.35;
+    slot.z = z;
+    slot.vx = 0;
+    slot.vy = 0;
+    slot.vz = 0;
+    slot.yaw = Math.random() * Math.PI;
+    slot.valueMult = valueMult;
+    slot.dominoMult = 1;
+    slot.pickupCooldown = pickupCooldown;
   }
 
   private spawnTimberLogs(f: FallingTreeAnim) {
-    const autoPush = (this.skills.riv_autopush || 0) >= 1;
-    const dominoMult = 1 + Math.max(0, this.dominoCombo - 1) * 0.25;
+    const dominoMult = 1 + Math.max(0, this.dominoCombo - 1) * 0.2;
+    const baseYaw = Math.atan2(f.dirX, f.dirZ);
     for (let k = 0; k < f.logsYield; k++) {
-      const lx = f.x + f.dirX * (1.8 + k * 1.4);
-      const lz = f.z + f.dirZ * (1.8 + k * 1.4);
-      const cap = this.getCarryCapacity();
-      if (!autoPush && this.carriedLogs < cap && Math.hypot(lx - this.playerPos.x, lz - this.playerPos.z) < 4.5) {
-        this.carriedLogs += 1;
-        continue;
-      }
-      // Find inactive log slot
+      const dist = 2.0 + k * 1.9;
+      const lx = f.x + f.dirX * dist + (k % 2 === 0 ? 0.3 : -0.3) * -f.dirZ;
+      const lz = f.z + f.dirZ * dist + (k % 2 === 0 ? 0.3 : -0.3) * f.dirX;
       let slot: TimberLog | null = null;
       for (let i = 0; i < this.logs.length; i++) {
         if (!this.logs[i].active) {
@@ -2068,45 +2240,60 @@ export class TimberfallScene {
       }
       if (!slot) continue;
       slot.active = true;
-      slot.x = autoPush ? (lx > 0 ? 1.5 : -1.5) : lx;
+      slot.x = lx;
       slot.z = lz;
-      slot.y = 0.24;
-      const toRiverX = slot.x > 0 ? -1 : 1;
-      slot.vx = autoPush ? 0 : toRiverX * 5.2;
-      slot.vz = 1.5;
-      slot.yaw = Math.random() * Math.PI;
+      slot.y = 0.25;
+      slot.vx = 0;
+      slot.vy = 0;
+      slot.vz = 0;
+      slot.yaw = baseYaw + ((k % 3) - 1) * 0.16;
       slot.valueMult = f.valueMult;
       slot.dominoMult = dominoMult;
+      slot.pickupCooldown = 0.25;
     }
   }
 
   private updateRiverLogs(dt: number) {
     const currentSpeed = 4.8 * (1 + (this.skills.riv_current || 0) * 0.2);
     const dodgeStrength = 2.4 + (this.skills.riv_skim || 0) * 1.8;
+    const autoEdgePush = (this.skills.riv_autopush || 0) >= 1;
     let activeCount = 0;
 
     for (let i = 0; i < this.logs.length; i++) {
       const l = this.logs[i];
       if (!l.active) continue;
+      if (l.pickupCooldown > 0) l.pickupCooldown = Math.max(0, l.pickupCooldown - dt);
 
       const inRiver = Math.abs(l.x) <= RIVER_HALF_WIDTH;
       if (!inRiver) {
-        // Roll down bank toward river or player nudge
-        const toRiver = l.x > 0 ? -1 : 1;
-        l.vx += toRiver * 6.5 * dt;
-        l.vx *= Math.exp(-2.5 * dt);
+        // Ballistic hop for tossed logs, plus gentle friction so logs stay where they land on bank!
+        if (l.y > 0.25 || l.vy > 0) {
+          l.vy -= 14.5 * dt;
+          l.y += l.vy * dt;
+          if (l.y <= 0.25) {
+            l.y = 0.25;
+            l.vy = 0;
+          }
+        }
+        if (autoEdgePush && Math.abs(l.x) < RIVER_HALF_WIDTH + 3.8 && Math.abs(l.vx) < 0.4) {
+          const toRiver = l.x > 0 ? -1 : 1;
+          l.vx += toRiver * 2.8 * dt;
+        }
+        l.vx *= Math.exp(-3.4 * dt);
+        l.vz *= Math.exp(-3.4 * dt);
         l.x += l.vx * dt;
         l.z += l.vz * dt;
-        l.vz *= Math.exp(-3 * dt);
         if (Math.abs(l.x) <= RIVER_HALF_WIDTH) {
+          l.y = 0.14;
+          l.vy = 0;
           soundEngine.playSplash();
-          this.spawnParticles(l.x, l.z, 4, 0xbae6fd);
+          this.spawnParticles(l.x, l.z, 5, 0xbae6fd);
         }
       } else {
         // Rushing river current South (+Z) toward Sawmill!
+        l.y = 0.14;
         l.vz = currentSpeed;
         l.vx *= Math.exp(-3.0 * dt);
-        // Check river rock collisions
         for (let rIdx = 0; rIdx < this.envProps.riverRocks.length; rIdx++) {
           const rock = this.envProps.riverRocks[rIdx];
           const dx = l.x - rock.x;
@@ -2118,7 +2305,6 @@ export class TimberfallScene {
             l.vz *= 0.65;
           }
         }
-        // Player nudging nearby river logs
         const pdx = l.x - this.playerPos.x;
         const pdz = l.z - this.playerPos.z;
         if (pdx * pdx + pdz * pdz < 2.2 * 2.2) {
@@ -2144,16 +2330,17 @@ export class TimberfallScene {
         continue;
       }
 
-      // Pick up bank logs into sling if nearby and sling has room
-      if (!inRiver && this.carriedLogs < this.getCarryCapacity()) {
-        if (Math.hypot(l.x - this.playerPos.x, l.z - this.playerPos.z) < 2.1) {
+      // Manual bank log pickup when player walks over felled logs
+      if (!inRiver && l.pickupCooldown <= 0 && this.carriedLogs < this.getCarryCapacity()) {
+        if (Math.hypot(l.x - this.playerPos.x, l.z - this.playerPos.z) < 2.2) {
           l.active = false;
           this.carriedLogs += 1;
+          soundEngine.playChopTick(false);
           continue;
         }
       }
 
-      this.dummy.position.set(l.x, inRiver ? 0.14 : 0.24, l.z);
+      this.dummy.position.set(l.x, inRiver ? 0.14 : l.y, l.z);
       this.dummy.rotation.set(0, inRiver ? 0.12 * Math.sin(l.z * 0.5) : l.yaw, 0);
       this.dummy.scale.set(1, 1, 1);
       this.dummy.updateMatrix();
@@ -2364,6 +2551,7 @@ export class TimberfallScene {
       nearRelicDistance: nearestRelic,
       surgeActive: this.surgeActive,
       surgeCooldown: this.surgeCooldown,
+      stunnedRemaining: this.stunnedTimer,
       isPlaying: this.isActivePlay(),
       isTouchDevice: this.isTouchDevice,
       povMode: this.povMode,

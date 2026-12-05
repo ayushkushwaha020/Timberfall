@@ -14,11 +14,12 @@
 ---
 
 ## 2. Commit History & Count
-- **Total Commits:** `3`
+- **Total Commits:** `4`
 - **Recorded History:**
   1. `d9a3e50` | `2026-12-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: initialize Timberfall 3D lumberjack & river log-driving game` (`31` files, `10,388` insertions)
   2. `d08def2` | `2026-12-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `docs: record GitHub origin remote in agent.md`
-  3. `HEAD` (`feat: upgrade 3-tier pines, moss/river shaders, splash/sawmill bursts, and lazy modals`) | `2026-12-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Added 3-tier layered pines + pixel-art bark texture, custom forest moss & wet-riverbank GLSL shader, upgraded river water sun-glint/Fresnel/foam shader, river splash & sawmill sawdust bursts, and `React.lazy` code-split Shop/Journal modals for faster initial load
+  3. `c26eac1` | `2026-12-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: upgrade 3-tier pines, moss/river shaders, splash/sawmill bursts, and lazy modals`
+  4. `HEAD` (`feat: voxel overhaul, towering pines, skill-based domino 1/2/3, manual log toss, and fall stun hazard`) | `2026-12-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Crisp Hytale/Minecraft voxel pixel-art textures & Sawmill Lodge, real-life towering 4-tier pines (`~9–13.5m` vs `1.85m` character), skill-gated Domino Fall (`0 -> +1 -> +2 -> +3` nearest trees), manual log pickup + `[G]` / `Toss` into rapids, `2.0s` visible fall + dodge danger strips (`1.5s` stun hazard), and 3–5 min Ridge 1 pacing
 
 ---
 
@@ -39,9 +40,10 @@ npm run build
 ---
 
 ## 5. Architecture & File Map
-- `src/engine/TimberfallScene.ts` (`TimberfallScene`) — Three.js loop, 3-zone instanced pine forest, falling trunk animations, river log-driving & rock collisions, rushing river GLSL shader, texel-snapped shadows, `webglcontextlost` recovery, and `localStorage` persistence (`timberfall_v1`).
-- `src/engine/forestField.ts` (`ForestField`) — 15 concentric forest zones with 2D spatial bucket grid and domino chain-fall solver (`chopAt`).
-- `src/engine/lumberProps.ts` (`LumberjackRig`, `buildForestEnvironment`) — Stylized lumberjack character, 5 axes/chainsaws, Sawmill complex with LED board, river boulders, distant pine ridges, and blocky clouds.
+- `src/engine/TimberfallScene.ts` (`TimberfallScene`) — Three.js loop, 3-zone instanced towering 4-tier pine forest, `2.0s` falling trunks with ground danger warning strips & `1.5s` stun collision hazard, manual bank logs + `[G]` ballistic Toss into rushing river rapids, GLSL ground & river shaders, texel-snapped shadows, `webglcontextlost` recovery, and `localStorage` persistence (`timberfall_v1`).
+- `src/engine/forestField.ts` (`ForestField`) — 15 concentric forest zones with 2D spatial bucket grid and skill-gated Domino Fall solver (`chopAt` felling `0 / 1 / 2 / 3` nearest surrounding trees).
+- `src/engine/lumberProps.ts` (`LumberjackRig`, `buildForestEnvironment`) — Hytale/Minecraft voxel lumberjack (`1.85m`), 5 detailed axes/chainsaws, cobblestone-and-timber Sawmill Lodge with gable roof, chimney, porch lanterns & LED board, river boulders, distant pine ridges, and voxel clouds.
+- `src/engine/proceduralTextures.ts` — Crisp `NearestFilter` pixel-art CanvasTexture generators (`flannel`, `pineBark`, `pineNeedle`, `sawmillPlank`, `cobble`, `forestGrass`, `riverWater`) plus `SawmillDisplayBoard`.
 - `src/engine/BeaverCrew.ts` (`BeaverCrew`) — Autonomous beaver log-driver helper with persisted shuttle state.
 - `src/audio/soundEngine.ts` (`soundEngine`) — Zero-dependency Web Audio synthesizer.
 - `src/components/` — `ErrorBoundary.tsx`, `HUD.tsx`, `MobileControls.tsx`, `ShopModal.tsx`, `JournalModal.tsx`, `ToastFeed.tsx`.

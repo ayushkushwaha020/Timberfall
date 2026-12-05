@@ -14,6 +14,7 @@ import {
   Play,
   Plus,
   RotateCcw,
+  SendHorizontal,
   ShoppingBag,
   Trees,
   Volume2,
@@ -37,6 +38,7 @@ interface HUDProps {
   onToggleFullscreen: () => void;
   onChangeHudScale: (next: number) => void;
   onDeliverAtSawmill: () => void;
+  onTossLogs: () => void;
   onTriggerSurge: () => void;
   onResetValley: () => void;
   onSetPov: (mode: PovMode) => void;
@@ -57,6 +59,7 @@ export const HUD: React.FC<HUDProps> = ({
   onToggleFullscreen,
   onChangeHudScale,
   onDeliverAtSawmill,
+  onTossLogs,
   onTriggerSurge,
   onResetValley,
   onSetPov,
@@ -444,9 +447,9 @@ export const HUD: React.FC<HUDProps> = ({
               </div>
               <div className="rounded-lg bg-stone-900/90 px-2.5 py-1.5">
                 <span className="font-bold text-emerald-300">
-                  {stats.isTouchDevice ? 'Mill Prompt' : 'F at Sawmill'}
+                  {stats.isTouchDevice ? 'Mill / Toss' : 'F Mill • G Toss'}
                 </span>{' '}
-                — Deliver Carried Logs
+                — Deliver or Throw Logs to River
               </div>
               <div className="rounded-lg bg-stone-900/90 px-2.5 py-1.5">
                 <span className="font-bold text-cyan-300">
@@ -454,6 +457,20 @@ export const HUD: React.FC<HUDProps> = ({
                 </span>{' '}
                 — Shop / Skills / Surge / Jump
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Active Play Stun Warning Banner */}
+      {stats.isPlaying && !modalOpen && stats.stunnedRemaining > 0 && (
+        <div className="pointer-events-none fixed top-20 left-1/2 z-40 -translate-x-1/2">
+          <div className="animate-bounce rounded-xl border border-rose-400/80 bg-rose-950/90 px-4 py-2 text-center shadow-2xl backdrop-blur-md">
+            <div className="text-xs font-black tracking-wide text-rose-200">
+              CRUSHED! STUNNED ({stats.stunnedRemaining.toFixed(1)}s)
+            </div>
+            <div className="text-[10px] font-medium text-rose-300">
+              Dodge amber-red fall zones when felling tall pines!
             </div>
           </div>
         </div>
@@ -472,6 +489,12 @@ export const HUD: React.FC<HUDProps> = ({
               {stats.carriedLogs === 1 ? '' : 's'} (+$
               {(stats.carriedLogs * stats.effectiveLogValue).toFixed(2)})
             </button>
+          )}
+
+          {stats.isPlaying && !stats.nearSawmill && !stats.isTouchDevice && stats.carriedLogs > 0 && (
+            <div className="rounded-xl border border-amber-400/50 bg-stone-950/75 px-3 py-1.5 text-[11px] font-bold text-amber-200 shadow-lg backdrop-blur-md">
+              Press [G] near river to Toss {stats.carriedLogs} Log{stats.carriedLogs === 1 ? '' : 's'} into rapids
+            </div>
           )}
 
           {stats.nearRelicDistance !== null && (
@@ -545,6 +568,20 @@ export const HUD: React.FC<HUDProps> = ({
                 />
               </div>
             </div>
+
+            {stats.carriedLogs > 0 && (
+              <button
+                type="button"
+                onClick={onTossLogs}
+                disabled={stats.stunnedRemaining > 0}
+                aria-label="Toss Carried Logs (G)"
+                className="shrink-0 rounded-lg border border-amber-400/50 bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-bold text-amber-200 hover:bg-amber-500/25 disabled:opacity-45"
+              >
+                <span className="flex items-center gap-1">
+                  <SendHorizontal className="h-3 w-3" /> G
+                </span>
+              </button>
+            )}
 
             {hasSurge && (
               <button

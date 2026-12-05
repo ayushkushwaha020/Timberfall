@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowUp, Axe, Zap } from 'lucide-react';
+import { ArrowUp, Axe, SendHorizontal, Zap } from 'lucide-react';
 import { GameStatsSnapshot } from '../types/game';
 
 interface MobileControlsProps {
@@ -10,6 +10,7 @@ interface MobileControlsProps {
   onTouchChop: (active: boolean) => void;
   onJump: () => void;
   onTriggerSurge: () => void;
+  onTossLogs: () => void;
 }
 
 export const MobileControls: React.FC<MobileControlsProps> = ({
@@ -20,6 +21,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
   onTouchChop,
   onJump,
   onTriggerSurge,
+  onTossLogs,
 }) => {
   const [knobOffset, setKnobOffset] = useState({ x: 0, y: 0 });
   const [stickActive, setStickActive] = useState(false);
@@ -255,7 +257,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
         />
       </div>
 
-      {/* Right Jump + Surge Buttons */}
+      {/* Right Jump + Toss + Surge Buttons */}
       <div
         className="fixed z-30 flex touch-none items-center gap-2.5"
         style={{
@@ -263,6 +265,23 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
           bottom: 'max(1.25rem, env(safe-area-inset-bottom))',
         }}
       >
+        {stats.carriedLogs > 0 && (
+          <button
+            type="button"
+            onTouchStart={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              if (stats.stunnedRemaining <= 0) onTossLogs();
+            }}
+            disabled={stats.stunnedRemaining > 0}
+            style={{ width: `${subBtnSize}px`, height: `${subBtnSize}px` }}
+            className="flex flex-col items-center justify-center rounded-full border border-amber-400/70 bg-amber-500/30 text-[10px] font-bold text-amber-100 shadow-lg backdrop-blur-sm active:scale-95 disabled:opacity-45"
+            aria-label="Toss Carried Logs"
+          >
+            <SendHorizontal className="h-4 w-4" />
+            <span>Toss</span>
+          </button>
+        )}
         {hasSurge && (
           <button
             type="button"

@@ -52,13 +52,14 @@ const INITIAL_STATS: GameStatsSnapshot = {
   nearRelicDistance: null,
   surgeActive: 0,
   surgeCooldown: 0,
+  stunnedRemaining: 0,
   isPlaying: false,
   isTouchDevice:
     typeof window !== 'undefined' &&
     (window.matchMedia?.('(pointer: coarse)').matches ||
       ('ontouchstart' in window && window.innerWidth < 1024)),
   povMode: 'third',
-  effectiveChopPower: 2.2,
+  effectiveChopPower: 1.65,
   effectiveReach: 2.3,
   effectiveLogValue: 12,
   effectiveSpeed: 7.4,
@@ -236,6 +237,9 @@ export function App() {
   const handleTriggerSurge = useCallback(() => {
     sceneRef.current?.triggerSurge();
   }, []);
+  const handleTossLogs = useCallback(() => {
+    sceneRef.current?.tossLogs();
+  }, []);
 
   return (
     <main className="relative h-[100dvh] w-screen overflow-hidden bg-stone-950">
@@ -277,6 +281,7 @@ export function App() {
           onTouchChop={handleTouchChop}
           onJump={handleJump}
           onTriggerSurge={handleTriggerSurge}
+          onTossLogs={handleTossLogs}
         />
       )}
 
@@ -305,6 +310,7 @@ export function App() {
         onToggleFullscreen={handleToggleFullscreen}
         onChangeHudScale={handleChangeHudScale}
         onDeliverAtSawmill={() => sceneRef.current?.deliverAtSawmill()}
+        onTossLogs={handleTossLogs}
         onTriggerSurge={() => sceneRef.current?.triggerSurge()}
         onResetValley={() => sceneRef.current?.resetSave()}
         onSetPov={(m: PovMode) => sceneRef.current?.setPovMode(m)}

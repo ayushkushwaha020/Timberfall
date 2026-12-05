@@ -2,7 +2,13 @@ import * as THREE from 'three';
 import { TOOL_MAP } from '../data/gameData';
 import { ToolId } from '../types/game';
 import { RIVER_HALF_WIDTH, SAWMILL_INTERACT_RADIUS, SAWMILL_POS } from './forestField';
-import { createSawmillPlankTexture, SawmillDisplayBoard } from './proceduralTextures';
+import {
+  createCobbleTexture,
+  createFlannelTexture,
+  createPineBarkTexture,
+  createSawmillPlankTexture,
+  SawmillDisplayBoard,
+} from './proceduralTextures';
 
 export interface RiverRock {
   x: number;
@@ -13,22 +19,32 @@ export interface RiverRock {
 export class LumberjackRig {
   public readonly root = new THREE.Group();
   private bodyGroup = new THREE.Group();
+  private armLeftPivot = new THREE.Group();
   private armRightPivot = new THREE.Group();
-  private legLeft!: THREE.Mesh;
-  private legRight!: THREE.Mesh;
-  private carriedLogMesh!: THREE.Mesh;
+  private legLeftPivot = new THREE.Group();
+  private legRightPivot = new THREE.Group();
+  private headGroup = new THREE.Group();
+  private carriedLogGroup = new THREE.Group();
+  private stunStarsGroup = new THREE.Group();
   private chopRing!: THREE.Mesh;
   private aimArrow!: THREE.Mesh;
   private toolGroup = new THREE.Group();
   private sawChain: THREE.Object3D | null = null;
   private swingPhase = 0;
+  private flannelTex: THREE.CanvasTexture;
 
   constructor() {
+    this.flannelTex = createFlannelTexture();
     this.buildCharacter();
     this.setTool('hatchet');
   }
 
+  public restoreTextures() {
+    this.flannelTex.needsUpdate = true;
+  }
+
   private buildCharacter() {
+    // Ground reach ring & directional aim indicator
     const ringGeo = new THREE.RingGeometry(0.92, 1.0, 40);
     ringGeo.rotateX(-Math.PI / 2);
     this.chopRing = new THREE.Mesh(
@@ -44,91 +60,198 @@ export class LumberjackRig {
     this.chopRing.position.y = 0.06;
     this.root.add(this.chopRing);
 
-    const arrowGeo = new THREE.ConeGeometry(0.28, 0.72, 3);
+    const arrowGeo = new THREE.ConeGeometry(0.28, 0.72, 4);
     arrowGeo.rotateY(Math.PI / 4);
     arrowGeo.rotateX(-Math.PI / 2);
     this.aimArrow = new THREE.Mesh(
       arrowGeo,
-      new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.85 }),
+      new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.88 }),
     );
     this.aimArrow.position.set(0, 0.14, -1.65);
     this.root.add(this.aimArrow);
 
-    const skinMat = new THREE.MeshLambertMaterial({ color: 0xf1bfa0 });
-    const flannelMat = new THREE.MeshLambertMaterial({ color: 0xb91c1c });
-    const denimMat = new THREE.MeshLambertMaterial({ color: 0x1e3a5f });
+    const skinMat = new THREE.MeshLambertMaterial({ color: 0xf2c2a2 });
+    const skinShadeMat = new THREE.MeshLambertMaterial({ color: 0xdfa382 });
+    const flannelMat = new THREE.MeshLambertMaterial({ map: this.flannelTex });
+    const denimMat = new THREE.MeshLambertMaterial({ color: 0x25476e });
+    const denimDarkMat = new THREE.MeshLambertMaterial({ color: 0x1a3454 });
     const bootMat = new THREE.MeshLambertMaterial({ color: 0x451a03 });
-    const beardMat = new THREE.MeshLambertMaterial({ color: 0x3f2314 });
+    const soleMat = new THREE.MeshLambertMaterial({ color: 0x1c1917 });
+    const beardMat = new THREE.MeshLambertMaterial({ color: 0x4a2915 });
     const hatMat = new THREE.MeshLambertMaterial({ color: 0xfacc15 });
+    const hatTrimMat = new THREE.MeshLambertMaterial({ color: 0xca8a04 });
+    const beltMat = new THREE.MeshLambertMaterial({ color: 0x292524 });
+    const brassMat = new THREE.MeshPhongMaterial({ color: 0xf59e0b, shininess: 90, specular: 0xfef08a });
+    const packMat = new THREE.MeshLambertMaterial({ color: 0x3f6212 });
+    const whiteMat = new THREE.MeshLambertMaterial({ color: 0xf8fafc });
+    const pupilMat = new THREE.MeshLambertMaterial({ color: 0x0f172a });
+    const lampGlowMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
 
-    // Legs
-    const legGeo = new THREE.BoxGeometry(0.24, 0.65, 0.24);
-    this.legLeft = new THREE.Mesh(legGeo, denimMat);
-    this.legLeft.position.set(-0.16, 0.36, 0);
-    this.legLeft.castShadow = true;
-    this.legRight = new THREE.Mesh(legGeo, denimMat);
-    this.legRight.position.set(0.16, 0.36, 0);
-    this.legRight.castShadow = true;
+    // Articulated Legs (1.85m Hytale/Minecraft voxel proportions)
+    const buildLeg = (pivot: THREE.Group, xPos: number) => {
+      pivot.position.set(xPos, 0.72, 0);
+      const thigh = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.56, 0.26), denimMat);
+      thigh.position.set(0, -0.28, 0);
+      thigh.castShadow = true;
+      const cuff = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.08, 0.28), denimDarkMat);
+      cuff.position.set(0, -0.52, 0);
+      const boot = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 0.34), bootMat);
+      boot.position.set(0, -0.62, -0.03);
+      boot.castShadow = true;
+      const sole = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.05, 0.35), soleMat);
+      sole.position.set(0, -0.7, -0.03);
+      pivot.add(thigh, cuff, boot, sole);
+    };
+    buildLeg(this.legLeftPivot, -0.15);
+    buildLeg(this.legRightPivot, 0.15);
 
-    const bootGeo = new THREE.BoxGeometry(0.26, 0.18, 0.32);
-    for (const lx of [-0.16, 0.16]) {
-      const boot = new THREE.Mesh(bootGeo, bootMat);
-      boot.position.set(lx, 0.09, -0.02);
-      this.bodyGroup.add(boot);
-    }
-
-    // Torso (red flannel + overalls)
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.72, 0.36), flannelMat);
-    torso.position.set(0, 1.02, 0);
+    // Torso: Buffalo plaid flannel shirt + denim overall bib + suspenders + belt
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.68, 0.34), flannelMat);
+    torso.position.set(0, 1.06, 0);
     torso.castShadow = true;
 
-    const bib = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.48, 0.39), denimMat);
-    bib.position.set(0, 0.92, 0);
+    const chestBib = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.44, 0.37), denimMat);
+    chestBib.position.set(0, 0.94, 0);
+    const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.16, 0.04), denimDarkMat);
+    pocket.position.set(0, 0.98, -0.19);
+    const belt = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.1, 0.38), beltMat);
+    belt.position.set(0, 0.75, 0);
+    const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.11, 0.04), brassMat);
+    buckle.position.set(0, 0.75, -0.19);
 
-    // Head + Beard + Logger Helmet
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.42), skinMat);
-    head.position.set(0, 1.62, 0);
+    for (const sx of [-0.17, 0.17]) {
+      const strap = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.28, 0.37), denimMat);
+      strap.position.set(sx, 1.26, 0);
+      const button = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.03), brassMat);
+      button.position.set(sx, 1.15, -0.19);
+      this.bodyGroup.add(strap, button);
+    }
+
+    // Timber Backpack / Log Harness on Back
+    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.5, 0.18), packMat);
+    pack.position.set(0, 1.08, 0.24);
+    pack.castShadow = true;
+    const bedroll = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.16, 0.16), beltMat);
+    bedroll.position.set(0, 1.36, 0.24);
+
+    // Detailed Voxel Head (0.46m cube, eyes, brows, nose, layered beard, helmet + headlamp)
+    this.headGroup.position.set(0, 1.4, 0);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.44, 0.44), skinMat);
+    head.position.set(0, 0.24, 0);
     head.castShadow = true;
 
-    const beard = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.22, 0.24), beardMat);
-    beard.position.set(0, 1.48, -0.14);
+    const nose = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.08, 0.07), skinShadeMat);
+    nose.position.set(0, 0.2, -0.24);
 
-    const helmet = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.18, 0.48), hatMat);
-    helmet.position.set(0, 1.84, 0);
+    for (const ex of [-0.11, 0.11]) {
+      const eyeWhite = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.07, 0.03), whiteMat);
+      eyeWhite.position.set(ex, 0.27, -0.22);
+      const pupil = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.06, 0.04), pupilMat);
+      pupil.position.set(ex, 0.27, -0.23);
+      const brow = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.04, 0.04), beardMat);
+      brow.position.set(ex, 0.33, -0.23);
+      this.headGroup.add(eyeWhite, pupil, brow);
+    }
 
-    // Left Arm
-    const leftArm = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.62, 0.2), flannelMat);
-    leftArm.position.set(-0.43, 1.04, 0);
-    leftArm.castShadow = true;
+    const jawBeard = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.2, 0.28), beardMat);
+    jawBeard.position.set(0, 0.08, -0.11);
+    const mustache = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.07, 0.07), beardMat);
+    mustache.position.set(0, 0.15, -0.23);
+    const beardTip = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.1, 0.12), beardMat);
+    beardTip.position.set(0, -0.02, -0.19);
 
-    // Right Arm Pivot (holds tool)
-    this.armRightPivot.position.set(0.43, 1.32, 0);
-    const rightArm = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.62, 0.2), flannelMat);
-    rightArm.position.set(0, -0.26, -0.08);
-    rightArm.castShadow = true;
-    this.toolGroup.position.set(0, -0.52, -0.25);
-    this.armRightPivot.add(rightArm, this.toolGroup);
+    // Logger Hardhat with Brim & Glowing Headlamp
+    const helmetCrown = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.16, 0.5), hatMat);
+    helmetCrown.position.set(0, 0.48, 0);
+    helmetCrown.castShadow = true;
+    const helmetTop = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.07, 0.4), hatTrimMat);
+    helmetTop.position.set(0, 0.58, 0.02);
+    const helmetBrim = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.05, 0.16), hatMat);
+    helmetBrim.position.set(0, 0.42, -0.28);
+    const lampHousing = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.09), soleMat);
+    lampHousing.position.set(0, 0.5, -0.27);
+    const lampLens = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.07, 0.03), lampGlowMat);
+    lampLens.position.set(0, 0.5, -0.32);
 
-    // Carried Log Stack on shoulders/back
-    this.carriedLogMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.18, 0.18, 1.25, 8),
-      new THREE.MeshLambertMaterial({ color: 0x92400e }),
+    this.headGroup.add(
+      head,
+      nose,
+      jawBeard,
+      mustache,
+      beardTip,
+      helmetCrown,
+      helmetTop,
+      helmetBrim,
+      lampHousing,
+      lampLens,
     );
-    this.carriedLogMesh.rotation.z = Math.PI / 2;
-    this.carriedLogMesh.position.set(0, 1.28, 0.34);
-    this.carriedLogMesh.visible = false;
+
+    // Dizzy Stun Stars Ring above head
+    this.stunStarsGroup.position.set(0, 0.72, 0);
+    this.stunStarsGroup.visible = false;
+    const starMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
+    for (let s = 0; s < 3; s++) {
+      const a = (s / 3) * Math.PI * 2;
+      const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.09, 0), starMat);
+      star.position.set(Math.cos(a) * 0.34, 0, Math.sin(a) * 0.34);
+      this.stunStarsGroup.add(star);
+    }
+    this.headGroup.add(this.stunStarsGroup);
+
+    // Left Arm (Articulated Shoulder Pivot)
+    this.armLeftPivot.position.set(-0.42, 1.34, 0);
+    const leftSleeve = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.44, 0.22), flannelMat);
+    leftSleeve.position.set(0, -0.2, 0);
+    leftSleeve.castShadow = true;
+    const leftHand = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.18, 0.19), skinMat);
+    leftHand.position.set(0, -0.49, 0);
+    this.armLeftPivot.add(leftSleeve, leftHand);
+
+    // Right Arm (Articulated Shoulder Pivot + Tool)
+    this.armRightPivot.position.set(0.42, 1.34, 0);
+    const rightSleeve = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.44, 0.22), flannelMat);
+    rightSleeve.position.set(0, -0.2, -0.04);
+    rightSleeve.castShadow = true;
+    const rightHand = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.18, 0.19), skinMat);
+    rightHand.position.set(0, -0.48, -0.08);
+    this.toolGroup.position.set(0, -0.5, -0.18);
+    this.armRightPivot.add(rightSleeve, rightHand, this.toolGroup);
+
+    // Stacked Carried Logs on Shoulder/Harness (individual stacked timber blocks)
+    this.carriedLogGroup.position.set(0, 1.38, 0.38);
+    this.carriedLogGroup.visible = false;
+    const carriedBarkMat = new THREE.MeshLambertMaterial({ color: 0x7c3e1d });
+    const carriedEndMat = new THREE.MeshLambertMaterial({ color: 0xfde68a });
+    const logOffsets = [
+      [0, 0, 0],
+      [0, 0.24, 0.04],
+      [0.2, 0.12, 0.02],
+      [-0.2, 0.12, 0.02],
+    ];
+    for (const [ox, oy, oz] of logOffsets) {
+      const logPart = new THREE.Mesh(
+        new THREE.BoxGeometry(1.18, 0.2, 0.2),
+        [carriedEndMat, carriedEndMat, carriedBarkMat, carriedBarkMat, carriedBarkMat, carriedBarkMat],
+      );
+      logPart.position.set(ox * 0.2, oy, oz);
+      logPart.castShadow = true;
+      this.carriedLogGroup.add(logPart);
+    }
 
     this.bodyGroup.add(
-      this.legLeft,
-      this.legRight,
+      this.legLeftPivot,
+      this.legRightPivot,
       torso,
-      bib,
-      head,
-      beard,
-      helmet,
-      leftArm,
+      chestBib,
+      pocket,
+      belt,
+      buckle,
+      pack,
+      bedroll,
+      this.headGroup,
+      this.armLeftPivot,
       this.armRightPivot,
-      this.carriedLogMesh,
+      this.carriedLogGroup,
     );
     this.root.add(this.bodyGroup);
   }
@@ -141,37 +264,67 @@ export class LumberjackRig {
     this.sawChain = null;
 
     const def = TOOL_MAP[toolId];
-    const handleMat = new THREE.MeshLambertMaterial({ color: 0x78350f });
+    const handleMat = new THREE.MeshLambertMaterial({ color: 0x92400e });
+    const gripMat = new THREE.MeshLambertMaterial({ color: 0x292524 });
     const bladeMat = new THREE.MeshPhongMaterial({
       color: def.color,
-      shininess: 90,
-      specular: 0xe2e8f0,
+      shininess: 95,
+      specular: 0xf1f5f9,
+    });
+    const edgeMat = new THREE.MeshPhongMaterial({
+      color: 0xe2e8f0,
+      shininess: 120,
+      specular: 0xffffff,
     });
     const darkMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
 
     if (!def.isMotorized) {
-      const len = toolId === 'hatchet' ? 0.62 : 0.95;
-      const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, len), handleMat);
+      const len = toolId === 'hatchet' ? 0.68 : 1.05;
+      const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.09, len), handleMat);
       shaft.position.set(0, 0, -len * 0.42);
+      const pommel = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, 0.09), gripMat);
+      pommel.position.set(0, -0.01, -0.02);
+      const collar = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.26, 0.18), darkMat);
+      collar.position.set(0, 0.02, -len * 0.84);
       const head = new THREE.Mesh(
-        new THREE.BoxGeometry(toolId === 'felling_axe' ? 0.36 : 0.22, 0.24, 0.14),
+        new THREE.BoxGeometry(0.08, toolId === 'felling_axe' ? 0.34 : 0.24, 0.22),
         bladeMat,
       );
-      head.position.set(0, 0, -len * 0.85);
-      this.toolGroup.add(shaft, head);
-    } else {
-      const motor = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.26, 0.42), bladeMat);
-      motor.position.set(0, 0.02, -0.15);
-      const barLen = toolId === 'harvester_rig' ? 1.1 : toolId === 'twin_saw' ? 0.9 : 0.72;
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.16, barLen), darkMat);
-      bar.position.set(0, 0.02, -0.35 - barLen * 0.45);
-      this.toolGroup.add(motor, bar);
-      if (toolId === 'twin_saw' || toolId === 'harvester_rig') {
-        const bar2 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.16, barLen), darkMat);
-        bar2.position.set(0.14, 0.02, -0.35 - barLen * 0.45);
-        this.toolGroup.add(bar2);
+      head.position.set(0, -0.06, -len * 0.86);
+      const bit = new THREE.Mesh(
+        new THREE.BoxGeometry(0.04, toolId === 'felling_axe' ? 0.36 : 0.26, 0.08),
+        edgeMat,
+      );
+      bit.position.set(0, -0.08, -len * 0.96);
+      this.toolGroup.add(shaft, pommel, collar, head, bit);
+      if (toolId === 'felling_axe') {
+        // Double-bit back blade
+        const backBit = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.28, 0.14), edgeMat);
+        backBit.position.set(0, 0.08, -len * 0.84);
+        this.toolGroup.add(backBit);
       }
-      this.sawChain = bar;
+    } else {
+      const motor = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.26, 0.44), bladeMat);
+      motor.position.set(0, 0.02, -0.16);
+      const topHandle = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.06, 0.22), gripMat);
+      topHandle.position.set(0, 0.18, -0.14);
+      const vent = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.12, 0.14), darkMat);
+      vent.position.set(0, 0.02, -0.08);
+      const barLen = toolId === 'harvester_rig' ? 1.15 : toolId === 'twin_saw' ? 0.95 : 0.78;
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, barLen), darkMat);
+      bar.position.set(0, 0.02, -0.36 - barLen * 0.46);
+      const teeth = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.2, barLen * 0.94), edgeMat);
+      teeth.position.set(0, 0.02, -0.37 - barLen * 0.46);
+      this.toolGroup.add(motor, topHandle, vent, bar, teeth);
+
+      if (toolId === 'twin_saw' || toolId === 'harvester_rig') {
+        const bar2 = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, barLen), darkMat);
+        bar2.position.set(0.16, 0.02, -0.36 - barLen * 0.46);
+        const teeth2 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.2, barLen * 0.94), edgeMat);
+        teeth2.position.set(0.16, 0.02, -0.37 - barLen * 0.46);
+        this.toolGroup.add(bar2, teeth2);
+      }
+      this.sawChain = teeth;
     }
   }
 
@@ -185,37 +338,59 @@ export class LumberjackRig {
       reachRadius: number;
       surgeActive: boolean;
       firstPerson: boolean;
+      stunned?: boolean;
     },
   ) {
     this.bodyGroup.visible = !opts.firstPerson;
+    const isStunned = Boolean(opts.stunned);
 
-    if (opts.speedNorm > 0.05) {
-      const walk = Math.sin(elapsed * 11 * Math.min(1.4, opts.speedNorm)) * 0.55;
-      this.legLeft.rotation.x = walk;
-      this.legRight.rotation.x = -walk;
+    if (isStunned) {
+      this.headGroup.rotation.z = Math.sin(elapsed * 14) * 0.22;
+      this.bodyGroup.rotation.z = Math.sin(elapsed * 9) * 0.09;
+      this.stunStarsGroup.visible = true;
+      this.stunStarsGroup.rotation.y = elapsed * 5.2;
     } else {
-      this.legLeft.rotation.x *= Math.exp(-10 * dt);
-      this.legRight.rotation.x *= Math.exp(-10 * dt);
+      this.headGroup.rotation.z *= Math.exp(-10 * dt);
+      this.bodyGroup.rotation.z *= Math.exp(-10 * dt);
+      this.stunStarsGroup.visible = false;
     }
 
-    if (opts.isChopping) {
-      this.swingPhase += dt * 13;
-      this.armRightPivot.rotation.x = -0.6 + Math.sin(this.swingPhase) * 0.75;
+    if (opts.speedNorm > 0.05 && !isStunned) {
+      const walk = Math.sin(elapsed * 11 * Math.min(1.4, opts.speedNorm)) * 0.58;
+      this.legLeftPivot.rotation.x = walk;
+      this.legRightPivot.rotation.x = -walk;
+      this.armLeftPivot.rotation.x = -walk * 0.72;
+    } else {
+      this.legLeftPivot.rotation.x *= Math.exp(-10 * dt);
+      this.legRightPivot.rotation.x *= Math.exp(-10 * dt);
+      this.armLeftPivot.rotation.x *= Math.exp(-10 * dt);
+    }
+
+    if (opts.isChopping && !isStunned) {
+      this.swingPhase += dt * 13.5;
+      this.armRightPivot.rotation.x = -0.62 + Math.sin(this.swingPhase) * 0.78;
+      this.armLeftPivot.rotation.x = -0.35 + Math.cos(this.swingPhase) * 0.25;
     } else {
       this.armRightPivot.rotation.x += (-0.15 - this.armRightPivot.rotation.x) * (1 - Math.exp(-10 * dt));
     }
 
-    if (this.sawChain && opts.isChopping) {
-      this.sawChain.position.y = 0.02 + Math.sin(elapsed * 45) * 0.012;
+    if (this.sawChain && opts.isChopping && !isStunned) {
+      this.sawChain.position.y = 0.02 + Math.sin(elapsed * 48) * 0.015;
     }
 
-    this.carriedLogMesh.visible = opts.carriedLogs > 0;
-    this.carriedLogMesh.scale.set(1, 1 + Math.min(0.8, opts.carriedLogs * 0.12), 1);
+    // Show progressive stacked log meshes up to 4 visual layers
+    this.carriedLogGroup.visible = opts.carriedLogs > 0;
+    const count = opts.carriedLogs;
+    for (let i = 0; i < this.carriedLogGroup.children.length; i++) {
+      this.carriedLogGroup.children[i].visible = count >= i * 3 + 1;
+    }
 
     this.chopRing.scale.set(opts.reachRadius, 1, opts.reachRadius);
     const mat = this.chopRing.material as THREE.MeshBasicMaterial;
-    mat.color.setHex(opts.surgeActive ? 0x22d3ee : opts.isChopping ? 0xf97316 : 0xfbbf24);
-    mat.opacity = opts.isChopping ? 0.78 : 0.42 + Math.sin(elapsed * 3) * 0.08;
+    mat.color.setHex(
+      isStunned ? 0xef4444 : opts.surgeActive ? 0x22d3ee : opts.isChopping ? 0xf97316 : 0xfbbf24,
+    );
+    mat.opacity = isStunned ? 0.85 : opts.isChopping ? 0.78 : 0.42 + Math.sin(elapsed * 3) * 0.08;
     this.aimArrow.position.z = -(opts.reachRadius * 0.75 + 0.5);
   }
 
@@ -235,6 +410,7 @@ export class LumberjackRig {
 
   public dispose() {
     this.disposeGroup(this.root);
+    this.flannelTex.dispose();
   }
 }
 
@@ -252,69 +428,189 @@ export function buildForestEnvironment(scene: THREE.Scene): ForestEnvironmentPro
   const created: THREE.Object3D[] = [];
   const dummy = new THREE.Object3D();
   const plankTex = createSawmillPlankTexture();
+  const cobbleTex = createCobbleTexture();
+  const barkTex = createPineBarkTexture();
 
-  // 1. Sawmill Complex spanning the river mouth at (0, 14)
+  // 1. Hytale / Minecraft Sawmill Lodge & River Bridge at (0, 14)
   const mill = new THREE.Group();
   mill.position.set(SAWMILL_POS.x, 0, SAWMILL_POS.z);
   created.push(mill);
 
-  const woodMat = new THREE.MeshLambertMaterial({ map: plankTex });
-  const roofMat = new THREE.MeshLambertMaterial({ color: 0x991b1b });
-  const steelMat = new THREE.MeshPhongMaterial({ color: 0x64748b, shininess: 85, specular: 0xe2e8f0 });
-  const darkMat = new THREE.MeshLambertMaterial({ color: 0x1c1917 });
+  const plankMat = new THREE.MeshLambertMaterial({ map: plankTex });
+  const cobbleMat = new THREE.MeshLambertMaterial({ map: cobbleTex });
+  const pillarMat = new THREE.MeshLambertMaterial({ map: barkTex });
+  const shingleMat = new THREE.MeshLambertMaterial({ color: 0x7f1d1d });
+  const shingleTrimMat = new THREE.MeshLambertMaterial({ color: 0x450a0a });
+  const steelMat = new THREE.MeshPhongMaterial({ color: 0x94a3b8, shininess: 95, specular: 0xf8fafc });
+  const darkIronMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
+  const windowGlowMat = new THREE.MeshBasicMaterial({ color: 0xfde68a });
+  const lanternGlowMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
 
-  // Deck bridge spanning over river
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(10.8, 0.55, 5.2), woodMat);
-  deck.position.set(0, 0.42, 0);
+  // Cobblestone foundation piers on East & West riverbanks
+  for (const bx of [-4.6, 4.6]) {
+    const pier = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.85, 6.2), cobbleMat);
+    pier.position.set(bx, 0.42, 0);
+    pier.castShadow = true;
+    pier.receiveShadow = true;
+    mill.add(pier);
+  }
+
+  // Timber plank bridge deck spanning the river
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(11.6, 0.42, 5.4), plankMat);
+  deck.position.set(0, 0.62, 0);
   deck.castShadow = true;
   deck.receiveShadow = true;
   mill.add(deck);
 
-  // Mill house on East bank of bridge
-  const cabin = new THREE.Mesh(new THREE.BoxGeometry(4.4, 3.4, 4.2), woodMat);
-  cabin.position.set(3.2, 2.35, 0);
+  // Bridge guardrails along North and South deck edges (clear over chute)
+  for (const rz of [-2.45, 2.45]) {
+    for (const rx of [-4.2, -2.0, 2.0, 4.2]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.28, 1.05, 0.28), pillarMat);
+      post.position.set(rx, 1.32, rz);
+      post.castShadow = true;
+      mill.add(post);
+    }
+    const leftRail = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.14, 0.18), plankMat);
+    leftRail.position.set(-3.1, 1.68, rz);
+    const rightRail = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.14, 0.18), plankMat);
+    rightRail.position.set(3.1, 1.68, rz);
+    mill.add(leftRail, rightRail);
+  }
+
+  // Sawmill Lodge Structure on East bank (x = +4.4)
+  const lodge = new THREE.Group();
+  lodge.position.set(4.5, 0.84, 0);
+  mill.add(lodge);
+
+  // Main timber cabin body + log corner pillars
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(4.8, 3.6, 4.8), plankMat);
+  cabin.position.set(0, 1.8, 0);
   cabin.castShadow = true;
-  mill.add(cabin);
+  cabin.receiveShadow = true;
+  lodge.add(cabin);
 
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(3.6, 1.8, 4), roofMat);
-  roof.rotation.y = Math.PI / 4;
-  roof.position.set(3.2, 4.9, 0);
-  roof.castShadow = true;
-  mill.add(roof);
+  for (const cx of [-2.42, 2.42]) {
+    for (const cz of [-2.42, 2.42]) {
+      const cornerLog = new THREE.Mesh(new THREE.BoxGeometry(0.46, 3.8, 0.46), pillarMat);
+      cornerLog.position.set(cx, 1.9, cz);
+      cornerLog.castShadow = true;
+      lodge.add(cornerLog);
+    }
+  }
 
-  // Spinning circular sawblade over the log chute
-  const sawBlade = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.15, 0.08, 16), steelMat);
-  sawBlade.rotation.z = Math.PI / 2;
-  sawBlade.position.set(0, 1.45, -1.6);
-  mill.add(sawBlade);
+  // Warm Glowing Lodge Windows (front North + West porch faces)
+  const makeWindow = (wx: number, wy: number, wz: number, rotY = 0) => {
+    const winGrp = new THREE.Group();
+    winGrp.position.set(wx, wy, wz);
+    winGrp.rotation.y = rotY;
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.05, 0.16), pillarMat);
+    const pane = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.78, 0.18), windowGlowMat);
+    const crossH = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.08, 0.2), pillarMat);
+    const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.82, 0.2), pillarMat);
+    winGrp.add(frame, pane, crossH, crossV);
+    lodge.add(winGrp);
+  };
+  makeWindow(0, 2.0, -2.42, 0);
+  makeWindow(-2.42, 2.0, 0.6, Math.PI / 2);
 
-  const chute = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.3, 4.4), darkMat);
-  chute.position.set(0, 0.75, -0.4);
+  // Voxel Gable Shingle Roof (stepped voxel layers for crisp silhouette)
+  const roofLayers = [
+    { y: 3.72, w: 6.0, d: 5.8, h: 0.44 },
+    { y: 4.14, w: 4.9, d: 5.6, h: 0.44 },
+    { y: 4.56, w: 3.7, d: 5.4, h: 0.44 },
+    { y: 4.98, w: 2.3, d: 5.3, h: 0.42 },
+  ];
+  for (let i = 0; i < roofLayers.length; i++) {
+    const rl = roofLayers[i];
+    const layerMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(rl.w, rl.h, rl.d),
+      i === 0 ? shingleTrimMat : shingleMat,
+    );
+    layerMesh.position.set(0, rl.y, 0);
+    layerMesh.castShadow = true;
+    lodge.add(layerMesh);
+  }
+  const ridgeBeam = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.4, 5.7), pillarMat);
+  ridgeBeam.position.set(0, 5.3, 0);
+  lodge.add(ridgeBeam);
+
+  // Cobblestone Chimney rising past roof
+  const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2.4, 0.95), cobbleMat);
+  chimney.position.set(1.5, 4.9, 1.3);
+  chimney.castShadow = true;
+  lodge.add(chimney);
+  const chimneyCap = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.22, 1.15), darkIronMat);
+  chimneyCap.position.set(1.5, 6.18, 1.3);
+  lodge.add(chimneyCap);
+
+  // Hanging Porch Lanterns under Lodge Eaves
+  for (const lz of [-1.7, 1.7]) {
+    const chain = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.42, 0.08), darkIronMat);
+    chain.position.set(-2.72, 3.3, lz);
+    const lantern = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.34, 0.28), lanternGlowMat);
+    lantern.position.set(-2.72, 2.98, lz);
+    lodge.add(chain, lantern);
+  }
+
+  // Twin Log Chute & Spinning Giant Circular Sawblade over river channel
+  const chute = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.28, 5.2), darkIronMat);
+  chute.position.set(0, 0.94, 0);
   mill.add(chute);
 
-  // Sawmill LED Tally Board facing North (toward forest)
+  for (const sx of [-1.35, 1.35]) {
+    const gantryPost = new THREE.Mesh(new THREE.BoxGeometry(0.32, 2.4, 0.32), pillarMat);
+    gantryPost.position.set(sx, 1.9, -1.4);
+    gantryPost.castShadow = true;
+    mill.add(gantryPost);
+  }
+  const gantryCross = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.32, 0.38), pillarMat);
+  gantryCross.position.set(0, 3.05, -1.4);
+  mill.add(gantryCross);
+
+  const sawBlade = new THREE.Mesh(new THREE.CylinderGeometry(1.22, 1.22, 0.1, 16), steelMat);
+  sawBlade.rotation.z = Math.PI / 2;
+  sawBlade.position.set(0, 1.72, -1.4);
+  mill.add(sawBlade);
+
+  // Stacked Lumber Pile on West apron for environmental storytelling
+  for (let row = 0; row < 3; row++) {
+    for (let col = 0; col < 3 - row; col++) {
+      const lum = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.38, 2.1), pillarMat);
+      lum.position.set(-5.2 + col * 0.48 + row * 0.24, 1.04 + row * 0.38, 1.1);
+      lum.castShadow = true;
+      mill.add(lum);
+    }
+  }
+
+  // Sawmill LED Tally Board on West Apron facing North (toward forest)
   const millBoard = new SawmillDisplayBoard();
-  const boardFrame = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.75, 0.16), darkMat);
-  boardFrame.position.set(-2.8, 2.1, -1.8);
-  boardFrame.rotation.y = Math.PI * 0.14;
+  const boardFrame = new THREE.Mesh(new THREE.BoxGeometry(3.55, 1.85, 0.18), darkIronMat);
+  boardFrame.position.set(-3.9, 2.55, -1.65);
+  boardFrame.rotation.y = Math.PI * 0.12;
   mill.add(boardFrame);
 
+  for (const px of [-1.25, 1.25]) {
+    const signPost = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.8, 0.24), pillarMat);
+    signPost.position.set(-3.9 + px * Math.cos(Math.PI * 0.12), 1.4, -1.65 - px * Math.sin(Math.PI * 0.12));
+    mill.add(signPost);
+  }
+
   const boardScreen = new THREE.Mesh(
-    new THREE.PlaneGeometry(3.15, 1.5),
+    new THREE.PlaneGeometry(3.25, 1.56),
     new THREE.MeshBasicMaterial({ map: millBoard.texture }),
   );
   boardScreen.position.set(
-    -2.8 - Math.sin(Math.PI * 0.14) * 0.1,
-    2.1,
-    -1.8 - Math.cos(Math.PI * 0.14) * 0.1,
+    -3.9 - Math.sin(Math.PI * 0.12) * 0.11,
+    2.55,
+    -1.65 - Math.cos(Math.PI * 0.12) * 0.11,
   );
-  boardScreen.rotation.y = Math.PI + Math.PI * 0.14;
+  boardScreen.rotation.y = Math.PI + Math.PI * 0.12;
   mill.add(boardScreen);
 
   const millRingGeo = new THREE.RingGeometry(
-    SAWMILL_INTERACT_RADIUS - 0.22,
+    SAWMILL_INTERACT_RADIUS - 0.24,
     SAWMILL_INTERACT_RADIUS,
-    44,
+    48,
   );
   millRingGeo.rotateX(-Math.PI / 2);
   const millRing = new THREE.Mesh(
@@ -323,7 +619,7 @@ export function buildForestEnvironment(scene: THREE.Scene): ForestEnvironmentPro
       color: 0xf59e0b,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.55,
+      opacity: 0.58,
       depthWrite: false,
     }),
   );
@@ -331,12 +627,11 @@ export function buildForestEnvironment(scene: THREE.Scene): ForestEnvironmentPro
   mill.add(millRing);
   scene.add(mill);
 
-  // 2. River Boulders (hazards along rapids that logs must steer past!)
+  // 2. River Boulders (voxel/faceted cobble hazards along rapids)
   const riverRocks: RiverRock[] = [];
   const rockGeo = new THREE.DodecahedronGeometry(1, 0);
-  const rockMat = new THREE.MeshLambertMaterial({ color: 0x64748b });
   const rockCount = 26;
-  const rockMesh = new THREE.InstancedMesh(rockGeo, rockMat, rockCount);
+  const rockMesh = new THREE.InstancedMesh(rockGeo, cobbleMat, rockCount);
   rockMesh.frustumCulled = false;
   for (let i = 0; i < rockCount; i++) {
     const rz = -165 + i * 6.4 + ((i % 3) - 1) * 1.4;
@@ -346,7 +641,7 @@ export function buildForestEnvironment(scene: THREE.Scene): ForestEnvironmentPro
       rockMesh.setMatrixAt(i, dummy.matrix);
       continue;
     }
-    const rx = ((i % 2 === 0 ? 1 : -1) * (1.2 + ((i * 7) % 10) * 0.18));
+    const rx = (i % 2 === 0 ? 1 : -1) * (1.2 + ((i * 7) % 10) * 0.18);
     const rad = 0.72 + (i % 3) * 0.2;
     if (Math.abs(rx) < RIVER_HALF_WIDTH - 0.5) {
       riverRocks.push({ x: rx, z: rz, radius: rad });
@@ -362,18 +657,18 @@ export function buildForestEnvironment(scene: THREE.Scene): ForestEnvironmentPro
   created.push(rockMesh);
 
   // 3. Distant Mountain Pine Ridges around horizon
-  const ridgeCount = 16;
-  const ridgeGeo = new THREE.ConeGeometry(24, 34, 6);
-  const ridgeMat = new THREE.MeshLambertMaterial({ color: 0x1e3a2f });
+  const ridgeCount = 18;
+  const ridgeGeo = new THREE.ConeGeometry(28, 42, 6);
+  const ridgeMat = new THREE.MeshLambertMaterial({ color: 0x163127 });
   const ridgeMesh = new THREE.InstancedMesh(ridgeGeo, ridgeMat, ridgeCount);
   ridgeMesh.frustumCulled = false;
   for (let i = 0; i < ridgeCount; i++) {
     const a = (i / ridgeCount) * Math.PI * 2;
     const dist = 250 + (i % 3) * 28;
-    const sc = 0.9 + (i % 4) * 0.35;
-    dummy.position.set(Math.cos(a) * dist, 14 * sc, Math.sin(a) * dist);
+    const sc = 0.95 + (i % 4) * 0.35;
+    dummy.position.set(Math.cos(a) * dist, 17 * sc, Math.sin(a) * dist);
     dummy.rotation.set(0, i * 0.7, 0);
-    dummy.scale.set(sc * 1.4, sc, sc * 1.2);
+    dummy.scale.set(sc * 1.45, sc, sc * 1.25);
     dummy.updateMatrix();
     ridgeMesh.setMatrixAt(i, dummy.matrix);
   }
@@ -381,13 +676,13 @@ export function buildForestEnvironment(scene: THREE.Scene): ForestEnvironmentPro
   scene.add(ridgeMesh);
   created.push(ridgeMesh);
 
-  // 4. Drifting Volumetric Cloud Blocks
+  // 4. Drifting Volumetric Voxel Cloud Clusters
   const clouds = new THREE.Group();
   created.push(clouds);
   const cloudMat = new THREE.MeshLambertMaterial({
     color: 0xf8fafc,
     transparent: true,
-    opacity: 0.85,
+    opacity: 0.86,
     depthWrite: false,
   });
   const puffGeo = new THREE.BoxGeometry(1, 1, 1);
@@ -396,14 +691,14 @@ export function buildForestEnvironment(scene: THREE.Scene): ForestEnvironmentPro
   let pIdx = 0;
   for (let c = 0; c < 14; c++) {
     const cx = -125 + ((c * 47) % 250);
-    const cy = 44 + (c % 4) * 3.5;
+    const cy = 48 + (c % 4) * 4.0;
     const cz = -125 + ((c * 61) % 250);
     for (let p = 0; p < 3; p++) {
-      const w = 8 + (p % 2) * 5;
+      const w = 9 + (p % 2) * 5;
       const d = 6 + ((p + c) % 2) * 4;
-      dummy.position.set(cx + (p - 1) * 5.2, cy + (p === 1 ? 1.4 : 0), cz + (p - 1) * 2.1);
+      dummy.position.set(cx + (p - 1) * 5.4, cy + (p === 1 ? 1.6 : 0), cz + (p - 1) * 2.1);
       dummy.rotation.set(0, 0, 0);
-      dummy.scale.set(w, 2.2, d);
+      dummy.scale.set(w, 2.4, d);
       dummy.updateMatrix();
       puffMesh.setMatrixAt(pIdx++, dummy.matrix);
     }
@@ -414,6 +709,8 @@ export function buildForestEnvironment(scene: THREE.Scene): ForestEnvironmentPro
 
   const restoreTextures = () => {
     plankTex.needsUpdate = true;
+    cobbleTex.needsUpdate = true;
+    barkTex.needsUpdate = true;
     millBoard.texture.needsUpdate = true;
   };
 
@@ -433,6 +730,8 @@ export function buildForestEnvironment(scene: THREE.Scene): ForestEnvironmentPro
     geos.forEach((g) => g.dispose());
     mats.forEach((m) => m.dispose());
     plankTex.dispose();
+    cobbleTex.dispose();
+    barkTex.dispose();
     millBoard.texture.dispose();
   };
 

@@ -111,6 +111,7 @@ export interface GameStatsSnapshot {
   nearRelicDistance: number | null;
   surgeActive: number;
   surgeCooldown: number;
+  stunnedRemaining: number;
   isPlaying: boolean;
   isTouchDevice: boolean;
   povMode: PovMode;
