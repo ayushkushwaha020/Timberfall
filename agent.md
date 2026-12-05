@@ -4,7 +4,8 @@
 
 ## 1. Repository & Contact Metadata
 - **Project Name:** Timberfall — 3D Lumberjack & River Log-Driving Game
-- **Remote (`origin`):** *(Pending user GitHub repo creation)*
+- **GitHub Repository:** `https://github.com/ayushkushwaha020/Timberfall`
+- **Remote (`origin`):** `https://github.com/ayushkushwaha020/Timberfall.git`
 - **Active Branch:** `main`
 - **Owner / Maintainer Contact:** `Ayush Kushwaha <ayushkush880@gmail.com>`
 - **Local Workspace Path:** `F:\anti gravity\timberfall`
