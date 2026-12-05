@@ -2,10 +2,13 @@ import {
   CrewUpgradeDef,
   CrewUpgradeId,
   RelicDef,
+  SawmillUpgradeDef,
+  SawmillUpgradeId,
   SkillBranch,
   SkillDef,
   ToolDef,
   ToolId,
+  TreeKind,
   UpgradeDef,
   UpgradeId,
 } from '../types/game';
@@ -179,6 +182,55 @@ export const CREW_UPGRADE_MAP: Record<CrewUpgradeId, CrewUpgradeDef> = CREW_UPGR
   },
   {} as Record<CrewUpgradeId, CrewUpgradeDef>,
 );
+
+export const SAWMILL_UPGRADES: SawmillUpgradeDef[] = [
+  {
+    id: 'sorterChute',
+    name: 'Log Sorter Chute',
+    description: 'Adds twin high-speed river blades and boosts delivered log payouts +20% per rank.',
+    baseCost: 95,
+    costScale: 1.9,
+    maxLevel: 4,
+    unitLabel: (lvl) => `+${lvl * 20}% log value`,
+  },
+  {
+    id: 'dryingKiln',
+    name: 'Brick Drying Kiln',
+    description: 'Constructs a brick kiln beside the lodge that seasons timber for +$14/rank per mill haul.',
+    baseCost: 135,
+    costScale: 1.95,
+    maxLevel: 4,
+    unitLabel: (lvl) => `+$${lvl * 14} kiln bonus`,
+  },
+  {
+    id: 'millWagon',
+    name: 'Sawmill Timber Wagon',
+    description: 'Deploys a heavy freight wagon at the bridge, increasing contract & yard payouts +18%/rank.',
+    baseCost: 210,
+    costScale: 2.05,
+    maxLevel: 3,
+    unitLabel: (lvl) => `+${lvl * 18}% yard`,
+  },
+];
+
+export const SAWMILL_UPGRADE_MAP: Record<SawmillUpgradeId, SawmillUpgradeDef> =
+  SAWMILL_UPGRADES.reduce(
+    (acc, u) => {
+      acc[u.id] = u;
+      return acc;
+    },
+    {} as Record<SawmillUpgradeId, SawmillUpgradeDef>,
+  );
+
+export const TREE_KIND_META: Record<
+  TreeKind,
+  { name: string; colorHex: number; hpMult: number; valueMult: number; logsBonus: number }
+> = {
+  0: { name: 'Scots Pine', colorHex: 0xecfdf5, hpMult: 1.0, valueMult: 1.0, logsBonus: 0 },
+  1: { name: 'Golden Pine', colorHex: 0xfacc15, hpMult: 1.15, valueMult: 3.4, logsBonus: 1 },
+  2: { name: 'Amber Sap Pine', colorHex: 0xfb923c, hpMult: 1.05, valueMult: 1.85, logsBonus: 0 },
+  3: { name: 'Ancient Ironwood', colorHex: 0x94a3b8, hpMult: 2.15, valueMult: 4.2, logsBonus: 2 },
+};
 
 export const BRANCH_META: Record<SkillBranch, { label: string; accent: string; border: string; bg: string }> = {
   felling: {

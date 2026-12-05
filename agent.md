@@ -14,12 +14,13 @@
 ---
 
 ## 2. Commit History & Count
-- **Total Commits:** `4`
+- **Total Commits:** `5`
 - **Recorded History:**
   1. `d9a3e50` | `2026-12-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: initialize Timberfall 3D lumberjack & river log-driving game` (`31` files, `10,388` insertions)
   2. `d08def2` | `2026-12-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `docs: record GitHub origin remote in agent.md`
   3. `c26eac1` | `2026-12-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: upgrade 3-tier pines, moss/river shaders, splash/sawmill bursts, and lazy modals`
-  4. `HEAD` (`feat: voxel overhaul, towering pines, skill-based domino 1/2/3, manual log toss, and fall stun hazard`) | `2026-12-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Crisp Hytale/Minecraft voxel pixel-art textures & Sawmill Lodge, real-life towering 4-tier pines (`~9–13.5m` vs `1.85m` character), skill-gated Domino Fall (`0 -> +1 -> +2 -> +3` nearest trees), manual log pickup + `[G]` / `Toss` into rapids, `2.0s` visible fall + dodge danger strips (`1.5s` stun hazard), and 3–5 min Ridge 1 pacing
+  4. `0ebbb4e` | `2026-12-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: voxel overhaul, towering pines, skill-based domino 1/2/3, manual log toss, and fall stun hazard`
+  5. `HEAD` (`feat: add grizzly hazard, river logjams, rare trees, sawmill yard upgrades, contracts, fever & target HUD`) | `2026-12-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Added patrolling Grizzly Bear hazard with axe-repel counterplay, River Logjams on boulders, Golden/Amber Sap/Ancient Ironwood rare trees, live 3D Sawmill Yard Upgrades (`sorterChute`, `dryingKiln`, `millWagon`), timed Logging Contracts + `1x–3x` Fever Multiplier, camera shake, target lock ring, and live Target Tree HP bar
 
 ---
 
@@ -44,6 +45,7 @@ npm run build
 - `src/engine/forestField.ts` (`ForestField`) — 15 concentric forest zones with 2D spatial bucket grid and skill-gated Domino Fall solver (`chopAt` felling `0 / 1 / 2 / 3` nearest surrounding trees).
 - `src/engine/lumberProps.ts` (`LumberjackRig`, `buildForestEnvironment`) — Hytale/Minecraft voxel lumberjack (`1.85m`), 5 detailed axes/chainsaws, cobblestone-and-timber Sawmill Lodge with gable roof, chimney, porch lanterns & LED board, river boulders, distant pine ridges, and voxel clouds.
 - `src/engine/proceduralTextures.ts` — Crisp `NearestFilter` pixel-art CanvasTexture generators (`flannel`, `pineBark`, `pineNeedle`, `sawmillPlank`, `cobble`, `forestGrass`, `riverWater`) plus `SawmillDisplayBoard`.
+- `src/engine/wildlifeHazard.ts` (`GrizzlyHazard`) — Patrolling voxel Grizzly Bear with windup roar telegraph, charge attack, and axe-repel counterplay.
 - `src/engine/BeaverCrew.ts` (`BeaverCrew`) — Autonomous beaver log-driver helper with persisted shuttle state.
 - `src/audio/soundEngine.ts` (`soundEngine`) — Zero-dependency Web Audio synthesizer.
 - `src/components/` — `ErrorBoundary.tsx`, `HUD.tsx`, `MobileControls.tsx`, `ShopModal.tsx`, `JournalModal.tsx`, `ToastFeed.tsx`.

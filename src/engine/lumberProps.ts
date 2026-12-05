@@ -416,10 +416,12 @@ export class LumberjackRig {
 
 export interface ForestEnvironmentProps {
   sawBlade: THREE.Mesh;
+  sawBlade2: THREE.Mesh;
   millRing: THREE.Mesh;
   clouds: THREE.Group;
   riverRocks: RiverRock[];
   millBoard: SawmillDisplayBoard;
+  updateYardTier: (sorterLevel: number, kilnLevel: number, wagonLevel: number) => void;
   restoreTextures: () => void;
   dispose: () => void;
 }
@@ -569,8 +571,51 @@ export function buildForestEnvironment(scene: THREE.Scene): ForestEnvironmentPro
 
   const sawBlade = new THREE.Mesh(new THREE.CylinderGeometry(1.22, 1.22, 0.1, 16), steelMat);
   sawBlade.rotation.z = Math.PI / 2;
-  sawBlade.position.set(0, 1.72, -1.4);
+  sawBlade.position.set(-0.35, 1.72, -1.4);
   mill.add(sawBlade);
+
+  const sawBlade2 = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 0.1, 16), steelMat);
+  sawBlade2.rotation.z = Math.PI / 2;
+  sawBlade2.position.set(0.42, 1.72, -1.4);
+  sawBlade2.visible = false;
+  mill.add(sawBlade2);
+
+  // Brick Drying Kiln beside the lodge (unlocked via Sawmill Upgrade)
+  const kilnGroup = new THREE.Group();
+  kilnGroup.position.set(5.4, 0.84, 3.3);
+  kilnGroup.visible = false;
+  const brickMat = new THREE.MeshLambertMaterial({ color: 0x9a3412 });
+  const hearthMat = new THREE.MeshBasicMaterial({ color: 0xfb923c });
+  const kilnBody = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.2, 2.4), brickMat);
+  kilnBody.position.set(0, 1.1, 0);
+  kilnBody.castShadow = true;
+  const kilnArch = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.0, 0.22), hearthMat);
+  kilnArch.position.set(0, 0.55, -1.16);
+  const kilnStack = new THREE.Mesh(new THREE.BoxGeometry(0.68, 1.7, 0.68), cobbleMat);
+  kilnStack.position.set(0.6, 2.8, 0.4);
+  kilnGroup.add(kilnBody, kilnArch, kilnStack);
+  mill.add(kilnGroup);
+
+  // Timber Freight Wagon on West apron (unlocked via Sawmill Upgrade)
+  const wagonGroup = new THREE.Group();
+  wagonGroup.position.set(-5.8, 0.84, -0.5);
+  wagonGroup.visible = false;
+  const wagonBed = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.24, 2.8), plankMat);
+  wagonBed.position.set(0, 0.48, 0);
+  const wheelGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.18, 10);
+  wheelGeo.rotateZ(Math.PI / 2);
+  for (const wx of [-0.88, 0.88]) {
+    for (const wz of [-0.95, 0.95]) {
+      const wheel = new THREE.Mesh(wheelGeo, darkIronMat);
+      wheel.position.set(wx, 0.42, wz);
+      wagonGroup.add(wheel);
+    }
+  }
+  const cargoLog = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.62, 2.3), pillarMat);
+  cargoLog.position.set(0, 0.92, 0);
+  cargoLog.castShadow = true;
+  wagonGroup.add(wagonBed, cargoLog);
+  mill.add(wagonGroup);
 
   // Stacked Lumber Pile on West apron for environmental storytelling
   for (let row = 0; row < 3; row++) {
@@ -707,6 +752,13 @@ export function buildForestEnvironment(scene: THREE.Scene): ForestEnvironmentPro
   clouds.add(puffMesh);
   scene.add(clouds);
 
+  const updateYardTier = (sorterLevel: number, kilnLevel: number, wagonLevel: number) => {
+    sawBlade2.visible = sorterLevel >= 1;
+    sawBlade.position.x = sorterLevel >= 1 ? -0.35 : 0;
+    kilnGroup.visible = kilnLevel >= 1;
+    wagonGroup.visible = wagonLevel >= 1;
+  };
+
   const restoreTextures = () => {
     plankTex.needsUpdate = true;
     cobbleTex.needsUpdate = true;
@@ -737,10 +789,12 @@ export function buildForestEnvironment(scene: THREE.Scene): ForestEnvironmentPro
 
   return {
     sawBlade,
+    sawBlade2,
     millRing,
     clouds,
     riverRocks,
     millBoard,
+    updateYardTier,
     restoreTextures,
     dispose,
   };

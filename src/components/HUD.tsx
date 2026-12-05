@@ -125,6 +125,14 @@ export const HUD: React.FC<HUDProps> = ({
                 <span className="font-black text-orange-400">DOMINO x{stats.dominoCombo}</span>
               </>
             )}
+            {stats.feverMult > 1.01 && (
+              <>
+                <span className="text-stone-600">|</span>
+                <span className="font-black text-yellow-300">
+                  FEVER x{stats.feverMult.toFixed(2)}
+                </span>
+              </>
+            )}
           </div>
         ) : (
           <div className="pointer-events-auto hidden w-64 rounded-2xl border border-stone-700/60 bg-stone-950/75 p-3 shadow-xl backdrop-blur-md sm:block sm:p-3.5">
@@ -462,6 +470,51 @@ export const HUD: React.FC<HUDProps> = ({
         </div>
       )}
 
+      {/* Active Timber Contract & Hazard Alerts */}
+      {stats.isPlaying && !modalOpen && (
+        <div className="pointer-events-none fixed top-16 left-2.5 z-20 flex flex-col gap-1.5 sm:left-3">
+          {stats.activeContract && (
+            <div className="w-60 rounded-xl border border-amber-500/40 bg-stone-950/75 px-3 py-2 shadow-lg backdrop-blur-md">
+              <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                <span>Contract • +${stats.activeContract.rewardCash}</span>
+                <span className="text-stone-300">{Math.ceil(stats.activeContract.timeRemaining)}s</span>
+              </div>
+              <div className="mt-0.5 text-xs font-semibold text-stone-100">
+                {stats.activeContract.title}
+              </div>
+              <div className="mt-1 flex items-center gap-2">
+                <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-stone-800">
+                  <div
+                    className="h-full rounded-full bg-amber-400 transition-all"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        (stats.activeContract.progress / Math.max(1, stats.activeContract.target)) * 100,
+                      )}%`,
+                    }}
+                  />
+                </div>
+                <span className="text-[10px] font-bold text-amber-200">
+                  {stats.activeContract.progress}/{stats.activeContract.target}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {stats.activeLogjams > 0 && (
+            <div className="w-fit rounded-lg border border-orange-400/60 bg-orange-950/80 px-2.5 py-1 text-[11px] font-bold text-orange-200 shadow-lg backdrop-blur-md">
+              LOGJAM IN RAPIDS ({stats.activeLogjams}) — Chop Boulder!
+            </div>
+          )}
+
+          {stats.bearNearbyDistance !== null && (
+            <div className="w-fit animate-pulse rounded-lg border border-rose-500/70 bg-rose-950/85 px-2.5 py-1 text-[11px] font-bold text-rose-200 shadow-lg backdrop-blur-md">
+              GRIZZLY NEARBY ({stats.bearNearbyDistance.toFixed(1)}m) — Swing to Repel!
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Active Play Stun Warning Banner */}
       {stats.isPlaying && !modalOpen && stats.stunnedRemaining > 0 && (
         <div className="pointer-events-none fixed top-20 left-1/2 z-40 -translate-x-1/2">
@@ -478,6 +531,48 @@ export const HUD: React.FC<HUDProps> = ({
 
       {/* Bottom Dock & Prompts */}
       <div className="relative z-10 flex flex-col items-center gap-2">
+        {stats.isPlaying && !modalOpen && stats.targetTree && (
+          <div className="pointer-events-none w-56 rounded-xl border border-stone-600/70 bg-stone-950/80 px-3 py-1.5 shadow-xl backdrop-blur-md">
+            <div className="flex items-center justify-between text-[11px] font-bold">
+              <span
+                className={
+                  stats.targetTree.kind === 1
+                    ? 'text-yellow-300'
+                    : stats.targetTree.kind === 2
+                      ? 'text-orange-300'
+                      : stats.targetTree.kind === 3
+                        ? 'text-indigo-300'
+                        : 'text-lime-300'
+                }
+              >
+                {stats.targetTree.name}
+              </span>
+              <span className="text-stone-300">
+                {stats.targetTree.hp.toFixed(1)}/{stats.targetTree.maxHp.toFixed(1)}
+              </span>
+            </div>
+            <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-stone-800">
+              <div
+                className={`h-full rounded-full transition-all duration-100 ${
+                  stats.targetTree.kind === 1
+                    ? 'bg-yellow-400'
+                    : stats.targetTree.kind === 2
+                      ? 'bg-orange-400'
+                      : stats.targetTree.kind === 3
+                        ? 'bg-indigo-400'
+                        : 'bg-lime-400'
+                }`}
+                style={{
+                  width: `${Math.max(
+                    0,
+                    Math.min(100, (stats.targetTree.hp / Math.max(0.1, stats.targetTree.maxHp)) * 100),
+                  )}%`,
+                }}
+              />
+            </div>
+          </div>
+        )}
+
         <div className={`flex flex-wrap items-center justify-center gap-2 ${stats.isTouchDevice && stats.isPlaying ? 'mb-16' : ''}`}>
           {stats.nearSawmill && stats.carriedLogs > 0 && (
             <button

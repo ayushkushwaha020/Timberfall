@@ -43,6 +43,37 @@ export interface CrewUpgradeDef {
   unitLabel: (level: number) => string;
 }
 
+export type SawmillUpgradeId = 'sorterChute' | 'dryingKiln' | 'millWagon';
+
+export interface SawmillUpgradeDef {
+  id: SawmillUpgradeId;
+  name: string;
+  description: string;
+  baseCost: number;
+  costScale: number;
+  maxLevel: number;
+  unitLabel: (level: number) => string;
+}
+
+export type TreeKind = 0 | 1 | 2 | 3; // 0: Pine, 1: Golden Pine, 2: Amber Sap Pine, 3: Ancient Ironwood
+
+export interface TargetTreeInfo {
+  name: string;
+  kind: TreeKind;
+  hp: number;
+  maxHp: number;
+}
+
+export interface LoggingContractSnapshot {
+  id: string;
+  title: string;
+  progress: number;
+  target: number;
+  timeRemaining: number;
+  rewardCash: number;
+  rewardXp: number;
+}
+
 export type SkillBranch = 'felling' | 'river' | 'sawmill' | 'trail';
 
 export interface SkillDef {
@@ -88,6 +119,7 @@ export interface GameStatsSnapshot {
   carriedLogs: number;
   carryCapacity: number;
   riverLogsCount: number;
+  activeLogjams: number;
   zoneClearedPct: number;
   currentZone: number;
   totalZones: number;
@@ -101,6 +133,7 @@ export interface GameStatsSnapshot {
   equippedTool: ToolId;
   unlockedTools: ToolId[];
   upgrades: Record<UpgradeId, number>;
+  sawmillUpgrades: Record<SawmillUpgradeId, number>;
   hasBeaverCrew: boolean;
   crewUpgrades: Record<CrewUpgradeId, number>;
   crewStateLabel: string;
@@ -112,6 +145,11 @@ export interface GameStatsSnapshot {
   surgeActive: number;
   surgeCooldown: number;
   stunnedRemaining: number;
+  feverMult: number;
+  feverRemaining: number;
+  bearNearbyDistance: number | null;
+  targetTree: TargetTreeInfo | null;
+  activeContract: LoggingContractSnapshot | null;
   isPlaying: boolean;
   isTouchDevice: boolean;
   povMode: PovMode;

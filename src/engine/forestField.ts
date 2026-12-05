@@ -1,5 +1,5 @@
-import { RELICS, TOTAL_ZONES } from '../data/gameData';
-import { RelicInstance } from '../types/game';
+import { RELICS, TOTAL_ZONES, TREE_KIND_META } from '../data/gameData';
+import { RelicInstance, TreeKind } from '../types/game';
 
 export const SAWMILL_POS = { x: 0, z: 14 };
 export const SAWMILL_CLEAR_RADIUS = 7.2;
@@ -35,6 +35,7 @@ export interface ZoneForestData {
   posZ: Float32Array;
   scale: Float32Array;
   yaw: Float32Array;
+  treeKind: Uint8Array;
   initialHp: Float32Array;
   hp: Float32Array;
   totalInitialHp: number;
@@ -48,10 +49,22 @@ export interface FelledTreeEvent {
   x: number;
   z: number;
   scale: number;
+  treeKind: TreeKind;
   fallDirX: number;
   fallDirZ: number;
   chainDepth: number;
   logsYield: number;
+}
+
+export interface TreeTargetSnapshot {
+  zone: number;
+  idx: number;
+  kind: TreeKind;
+  hp: number;
+  initialHp: number;
+  x: number;
+  z: number;
+  scale: number;
 }
 
 const CELL_SIZE = 3.2;
@@ -84,7 +97,7 @@ export class ForestField {
     const area = Math.PI * (outerRadius * outerRadius - innerRadius * innerRadius);
     const step = Math.max(2.2, Math.sqrt(area / targetCount));
 
-    const items: { x: number; z: number; scale: number; yaw: number; hp: number }[] = [];
+    const items: { x: number; z: number; scale: number; yaw: number; hp: number; kind: TreeKind }[] = [];
     const steps = Math.ceil((outerRadius * 2) / step);
     for (let gz = 0; gz < steps; gz++) {
       for (let gx = 0; gx < steps; gx++) {
@@ -96,6 +109,7 @@ export class ForestField {
         const hash = Math.sin((gx + zone * 31) * 12.9898 + (gz + zone * 17) * 78.233) * 43758.5453;
         const f1 = hash - Math.floor(hash);
         const f2 = hash * 1.61 - Math.floor(hash * 1.61);
+        const f3 = hash * 2.37 - Math.floor(hash * 2.37);
 
         const wx = bx + (f1 - 0.5) * step * 0.45;
         const wz = bz + (f2 - 0.5) * step * 0.45;
@@ -105,9 +119,16 @@ export class ForestField {
         if (Math.abs(wx) < RIVER_BANK_CLEAR) continue;
         if (Math.hypot(wx - SAWMILL_POS.x, wz - SAWMILL_POS.z) < SAWMILL_CLEAR_RADIUS) continue;
 
-        const sc = 0.9 + f1 * 0.45;
-        const initHp = (5.4 + f1 * 3.2) * (1 + (zone - 1) * 0.16);
-        items.push({ x: wx, z: wz, scale: sc, yaw: f2 * Math.PI * 2, hp: initHp });
+        let kind: TreeKind = 0;
+        if (items.length >= 6) {
+          if (f3 > 0.968) kind = 3; // Ancient Ironwood (~3.2%)
+          else if (f3 > 0.908) kind = 1; // Golden Pine (~6%)
+          else if (f3 > 0.848) kind = 2; // Amber Sap Pine (~6%)
+        }
+        const meta = TREE_KIND_META[kind];
+        const sc = (0.9 + f1 * 0.45) * (kind === 3 ? 1.12 : 1.0);
+        const initHp = (5.4 + f1 * 3.2) * (1 + (zone - 1) * 0.16) * meta.hpMult;
+        items.push({ x: wx, z: wz, scale: sc, yaw: f2 * Math.PI * 2, hp: initHp, kind });
       }
     }
 
@@ -116,6 +137,7 @@ export class ForestField {
     const posZ = new Float32Array(count);
     const scale = new Float32Array(count);
     const yaw = new Float32Array(count);
+    const treeKind = new Uint8Array(count);
     const initialHp = new Float32Array(count);
     const hp = new Float32Array(count);
     const spatialBuckets = new Map<number, number[]>();
@@ -129,6 +151,7 @@ export class ForestField {
       posZ[i] = it.z;
       scale[i] = it.scale;
       yaw[i] = it.yaw;
+      treeKind[i] = it.kind;
       initialHp[i] = it.hp;
       const sv = useSaved ? saved[i] : it.hp;
       hp[i] = typeof sv === 'number' && Number.isFinite(sv) && sv >= 0 ? Math.min(it.hp, sv) : it.hp;
@@ -152,6 +175,7 @@ export class ForestField {
       posZ,
       scale,
       yaw,
+      treeKind,
       initialHp,
       hp,
       totalInitialHp,
@@ -244,6 +268,53 @@ export class ForestField {
     return cnt > 0 ? sum / cnt : 0;
   }
 
+  public findNearestTarget(
+    currentZone: number,
+    wx: number,
+    wz: number,
+    radius: number,
+  ): TreeTargetSnapshot | null {
+    const minCx = Math.floor((wx - radius) / CELL_SIZE);
+    const maxCx = Math.floor((wx + radius) / CELL_SIZE);
+    const minCz = Math.floor((wz - radius) / CELL_SIZE);
+    const maxCz = Math.floor((wz + radius) / CELL_SIZE);
+    const rSq = radius * radius;
+    let bestDSq = Number.POSITIVE_INFINITY;
+    let best: TreeTargetSnapshot | null = null;
+
+    for (let zIdx = 1; zIdx <= currentZone; zIdx++) {
+      const data = this.zones.get(zIdx);
+      if (!data) continue;
+      for (let cz = minCz; cz <= maxCz; cz++) {
+        for (let cx = minCx; cx <= maxCx; cx++) {
+          const bucket = data.spatialBuckets.get(spatialKey(cx, cz));
+          if (!bucket) continue;
+          for (let k = 0; k < bucket.length; k++) {
+            const i = bucket[k];
+            if (data.hp[i] <= 0.001) continue;
+            const dx = data.posX[i] - wx;
+            const dz = data.posZ[i] - wz;
+            const dSq = dx * dx + dz * dz;
+            if (dSq <= rSq && dSq < bestDSq) {
+              bestDSq = dSq;
+              best = {
+                zone: zIdx,
+                idx: i,
+                kind: data.treeKind[i] as TreeKind,
+                hp: data.hp[i],
+                initialHp: data.initialHp[i],
+                x: data.posX[i],
+                z: data.posZ[i],
+                scale: data.scale[i],
+              };
+            }
+          }
+        }
+      }
+    }
+    return best;
+  }
+
   /**
    * Chops nearby standing trees. When dominoExtraCount > 0 (1, 2, or 3 from Domino Fall skill),
    * each felled tree also knocks down up to dominoExtraCount nearest surrounding trees without infinite chaining.
@@ -261,11 +332,14 @@ export class ForestField {
     damageDone: number;
     felledTrees: FelledTreeEvent[];
     changedByZone: Map<number, number[]>;
+    primaryHit: TreeTargetSnapshot | null;
   } {
     const changedByZone = this._changedByZone;
     changedByZone.clear();
     const felledTrees: FelledTreeEvent[] = [];
-    if (damageBudget <= 0) return { damageDone: 0, felledTrees, changedByZone };
+    if (damageBudget <= 0) {
+      return { damageDone: 0, felledTrees, changedByZone, primaryHit: null };
+    }
 
     const minCx = Math.floor((wx - radius) / CELL_SIZE);
     const maxCx = Math.floor((wx + radius) / CELL_SIZE);
@@ -296,7 +370,9 @@ export class ForestField {
       }
     }
 
-    if (candidates.length === 0) return { damageDone: 0, felledTrees, changedByZone };
+    if (candidates.length === 0) {
+      return { damageDone: 0, felledTrees, changedByZone, primaryHit: null };
+    }
     candidates.sort((a, b) => a.dist - b.dist);
 
     const aimLen = Math.hypot(aimDirX, aimDirZ);
@@ -305,6 +381,7 @@ export class ForestField {
 
     let remBudget = damageBudget;
     let totalDamage = 0;
+    let primaryHit: TreeTargetSnapshot | null = null;
     const directFelled = this._directFelled;
     directFelled.length = 0;
 
@@ -318,6 +395,19 @@ export class ForestField {
       data.hp[c.idx] = cur - actualHit;
       totalDamage += actualHit;
       remBudget -= actualHit;
+
+      if (!primaryHit) {
+        primaryHit = {
+          zone: c.zone,
+          idx: c.idx,
+          kind: data.treeKind[c.idx] as TreeKind,
+          hp: data.hp[c.idx],
+          initialHp: data.initialHp[c.idx],
+          x: data.posX[c.idx],
+          z: data.posZ[c.idx],
+          scale: data.scale[c.idx],
+        };
+      }
 
       let list = changedByZone.get(c.zone);
       if (!list) {
@@ -345,6 +435,7 @@ export class ForestField {
       const tx = data.posX[ev.idx];
       const tz = data.posZ[ev.idx];
       const sc = data.scale[ev.idx];
+      const kind = data.treeKind[ev.idx] as TreeKind;
 
       felledTrees.push({
         zone: ev.zone,
@@ -352,10 +443,11 @@ export class ForestField {
         x: tx,
         z: tz,
         scale: sc,
+        treeKind: kind,
         fallDirX: ev.dirX,
         fallDirZ: ev.dirZ,
         chainDepth: 1,
-        logsYield: sc > 1.15 ? 2 : 1,
+        logsYield: (sc > 1.15 ? 2 : 1) + TREE_KIND_META[kind].logsBonus,
       });
 
       if (extraLimit <= 0) continue;
@@ -400,6 +492,7 @@ export class ForestField {
       for (let n = 0; n < takeCount; n++) {
         const nb = neighbors[n];
         const zData = this.zones.get(nb.zone)!;
+        const nKind = zData.treeKind[nb.idx] as TreeKind;
         zData.hp[nb.idx] = 0;
         let list = changedByZone.get(nb.zone);
         if (!list) {
@@ -414,15 +507,16 @@ export class ForestField {
           x: zData.posX[nb.idx],
           z: zData.posZ[nb.idx],
           scale: zData.scale[nb.idx],
+          treeKind: nKind,
           fallDirX: nb.dirX,
           fallDirZ: nb.dirZ,
           chainDepth: 2,
-          logsYield: zData.scale[nb.idx] > 1.15 ? 2 : 1,
+          logsYield: (zData.scale[nb.idx] > 1.15 ? 2 : 1) + TREE_KIND_META[nKind].logsBonus,
         });
       }
     }
 
-    return { damageDone: totalDamage, felledTrees, changedByZone };
+    return { damageDone: totalDamage, felledTrees, changedByZone, primaryHit };
   }
 }
 

@@ -3,18 +3,26 @@ import {
   BEAVER_CREW_COST,
   CREW_UPGRADES,
   getUpgradeCost,
+  SAWMILL_UPGRADES,
   TOOLS,
   UPGRADES,
 } from '../data/gameData';
 import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
-import { CrewUpgradeId, GameStatsSnapshot, ToolId, UpgradeId } from '../types/game';
-import { Axe, Bot, Check, Lock, ShoppingBag, Wrench, X } from 'lucide-react';
+import {
+  CrewUpgradeId,
+  GameStatsSnapshot,
+  SawmillUpgradeId,
+  ToolId,
+  UpgradeId,
+} from '../types/game';
+import { Axe, Bot, Check, Factory, Lock, ShoppingBag, Wrench, X } from 'lucide-react';
 
 interface ShopModalProps {
   stats: GameStatsSnapshot;
   onClose: () => void;
   onBuyOrEquipTool: (id: ToolId) => void;
   onBuyUpgrade: (id: UpgradeId) => void;
+  onBuySawmillUpgrade: (id: SawmillUpgradeId) => void;
   onBuyBeaverCrew: () => void;
   onBuyCrewUpgrade: (id: CrewUpgradeId) => void;
 }
@@ -24,6 +32,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
   onClose,
   onBuyOrEquipTool,
   onBuyUpgrade,
+  onBuySawmillUpgrade,
   onBuyBeaverCrew,
   onBuyCrewUpgrade,
 }) => {
@@ -272,6 +281,54 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                         }`}
                       >
                         {isMax ? 'MAXED' : !stats.hasBeaverCrew ? 'Locked' : `$${cost.toLocaleString()}`}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-emerald-400">
+                <Factory className="h-4 w-4" />
+                Sawmill Yard Upgrades
+              </div>
+              <div className="space-y-2.5">
+                {SAWMILL_UPGRADES.map((up) => {
+                  const lvl = stats.sawmillUpgrades[up.id] || 0;
+                  const isMax = lvl >= up.maxLevel;
+                  const cost = getUpgradeCost(up, lvl);
+                  const canAfford = stats.cash >= cost && !isMax;
+                  return (
+                    <div
+                      key={up.id}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-stone-800 bg-stone-900/60 p-3.5"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold text-stone-100">{up.name}</span>
+                          <span className="rounded bg-stone-800 px-2 py-0.5 text-[11px] text-emerald-300">
+                            Lv {lvl}/{up.maxLevel}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-xs text-stone-400">{up.description}</p>
+                        <div className="mt-1 text-[11px] text-emerald-300">
+                          Current: <span className="font-semibold">{up.unitLabel(lvl)}</span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onBuySawmillUpgrade(up.id)}
+                        disabled={!canAfford}
+                        className={`min-h-[44px] shrink-0 rounded-lg px-3.5 py-2 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                          isMax
+                            ? 'border border-emerald-500/30 bg-stone-800 text-emerald-400 cursor-default'
+                            : canAfford
+                              ? 'bg-emerald-500 text-stone-950 hover:bg-emerald-400'
+                              : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                        }`}
+                      >
+                        {isMax ? 'MAXED' : `$${cost.toLocaleString()}`}
                       </button>
                     </div>
                   );

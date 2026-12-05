@@ -15,6 +15,7 @@ import {
   CrewUpgradeId,
   GameStatsSnapshot,
   PovMode,
+  SawmillUpgradeId,
   ToastItem,
   ToolId,
   UpgradeId,
@@ -29,6 +30,7 @@ const INITIAL_STATS: GameStatsSnapshot = {
   carriedLogs: 0,
   carryCapacity: 3,
   riverLogsCount: 0,
+  activeLogjams: 0,
   zoneClearedPct: 0,
   currentZone: 1,
   totalZones: 15,
@@ -42,6 +44,7 @@ const INITIAL_STATS: GameStatsSnapshot = {
   equippedTool: 'hatchet',
   unlockedTools: ['hatchet'],
   upgrades: { edge: 0, reach: 0, carry: 0, bounty: 0, boots: 0 },
+  sawmillUpgrades: { sorterChute: 0, dryingKiln: 0, millWagon: 0 },
   hasBeaverCrew: false,
   crewUpgrades: { crewSpeed: 0, crewStrength: 0, crewBonus: 0 },
   crewStateLabel: 'Standby at Sawmill',
@@ -53,6 +56,11 @@ const INITIAL_STATS: GameStatsSnapshot = {
   surgeActive: 0,
   surgeCooldown: 0,
   stunnedRemaining: 0,
+  feverMult: 1.0,
+  feverRemaining: 0,
+  bearNearbyDistance: null,
+  targetTree: null,
+  activeContract: null,
   isPlaying: false,
   isTouchDevice:
     typeof window !== 'undefined' &&
@@ -325,6 +333,7 @@ export function App() {
             onClose={() => setModal(null)}
             onBuyOrEquipTool={(id: ToolId) => sceneRef.current?.buyOrEquipTool(id)}
             onBuyUpgrade={(id: UpgradeId) => sceneRef.current?.buyUpgrade(id)}
+            onBuySawmillUpgrade={(id: SawmillUpgradeId) => sceneRef.current?.buySawmillUpgrade(id)}
             onBuyBeaverCrew={() => sceneRef.current?.buyBeaverCrew()}
             onBuyCrewUpgrade={(id: CrewUpgradeId) => sceneRef.current?.buyCrewUpgrade(id)}
           />

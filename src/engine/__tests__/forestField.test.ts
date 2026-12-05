@@ -146,6 +146,17 @@ describe('ForestField, Domino Felling & BeaverCrew Math', () => {
     expect(crew.cyclesCompleted).toBe(1);
   });
 
+  it('generates rare tree variants and finds nearest target cleanly', () => {
+    const field = new ForestField();
+    const z1 = field.zones.get(1)!;
+    const kinds = new Set<number>();
+    for (let i = 0; i < z1.count; i++) kinds.add(z1.treeKind[i]);
+    expect(kinds.size).toBeGreaterThanOrEqual(2);
+    const nearest = field.findNearestTarget(1, z1.posX[0], z1.posZ[0], 1.5);
+    expect(nearest).not.toBeNull();
+    expect(nearest?.hp).toBeGreaterThan(0);
+  });
+
   it('computes safe finite XP, bounds, and scaling zone unlock costs', () => {
     expect(xpNeededForLevel(1)).toBe(40);
     expect(xpNeededForLevel(Number.NaN)).toBe(40);
