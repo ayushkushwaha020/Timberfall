@@ -14,9 +14,11 @@
 ---
 
 ## 2. Commit History & Count
-- **Total Commits:** `1`
+- **Total Commits:** `3`
 - **Recorded History:**
-  1. `HEAD` (`feat: initialize Timberfall 3D lumberjack & river log-driving game`) | `2026-12-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Initialized full 3D lumberjack, domino tree-felling, river log-driving, beaver crew, skill tree, Web Audio, responsive HUD/mobile controls, Vitest suite, and Render config
+  1. `d9a3e50` | `2026-12-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: initialize Timberfall 3D lumberjack & river log-driving game` (`31` files, `10,388` insertions)
+  2. `d08def2` | `2026-12-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `docs: record GitHub origin remote in agent.md`
+  3. `HEAD` (`feat: upgrade 3-tier pines, moss/river shaders, splash/sawmill bursts, and lazy modals`) | `2026-12-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Added 3-tier layered pines + pixel-art bark texture, custom forest moss & wet-riverbank GLSL shader, upgraded river water sun-glint/Fresnel/foam shader, river splash & sawmill sawdust bursts, and `React.lazy` code-split Shop/Journal modals for faster initial load
 
 ---
 

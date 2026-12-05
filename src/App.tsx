@@ -1,11 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { soundEngine } from './audio/soundEngine';
 import { HUD } from './components/HUD';
-import { JournalModal } from './components/JournalModal';
 import { MobileControls } from './components/MobileControls';
-import { ShopModal } from './components/ShopModal';
 import { ToastFeed } from './components/ToastFeed';
 import { TimberfallScene } from './engine/TimberfallScene';
+
+const ShopModal = lazy(() =>
+  import('./components/ShopModal').then((m) => ({ default: m.ShopModal })),
+);
+const JournalModal = lazy(() =>
+  import('./components/JournalModal').then((m) => ({ default: m.JournalModal })),
+);
 import {
   CrewUpgradeId,
   GameStatsSnapshot,
@@ -308,23 +313,27 @@ export function App() {
       <ToastFeed toasts={toasts} />
 
       {modal === 'shop' && (
-        <ShopModal
-          stats={{ ...stats, isTouchDevice: liveTouchDevice }}
-          onClose={() => setModal(null)}
-          onBuyOrEquipTool={(id: ToolId) => sceneRef.current?.buyOrEquipTool(id)}
-          onBuyUpgrade={(id: UpgradeId) => sceneRef.current?.buyUpgrade(id)}
-          onBuyBeaverCrew={() => sceneRef.current?.buyBeaverCrew()}
-          onBuyCrewUpgrade={(id: CrewUpgradeId) => sceneRef.current?.buyCrewUpgrade(id)}
-        />
+        <Suspense fallback={null}>
+          <ShopModal
+            stats={{ ...stats, isTouchDevice: liveTouchDevice }}
+            onClose={() => setModal(null)}
+            onBuyOrEquipTool={(id: ToolId) => sceneRef.current?.buyOrEquipTool(id)}
+            onBuyUpgrade={(id: UpgradeId) => sceneRef.current?.buyUpgrade(id)}
+            onBuyBeaverCrew={() => sceneRef.current?.buyBeaverCrew()}
+            onBuyCrewUpgrade={(id: CrewUpgradeId) => sceneRef.current?.buyCrewUpgrade(id)}
+          />
+        </Suspense>
       )}
 
       {modal === 'journal' && (
-        <JournalModal
-          stats={{ ...stats, isTouchDevice: liveTouchDevice }}
-          onClose={() => setModal(null)}
-          onBuySkill={(id: string) => sceneRef.current?.buySkill(id)}
-          onRespecSkills={() => sceneRef.current?.respecSkills()}
-        />
+        <Suspense fallback={null}>
+          <JournalModal
+            stats={{ ...stats, isTouchDevice: liveTouchDevice }}
+            onClose={() => setModal(null)}
+            onBuySkill={(id: string) => sceneRef.current?.buySkill(id)}
+            onRespecSkills={() => sceneRef.current?.respecSkills()}
+          />
+        </Suspense>
       )}
     </main>
   );

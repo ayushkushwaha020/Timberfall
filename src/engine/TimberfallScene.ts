@@ -33,7 +33,8 @@ import {
   ZoneForestData,
 } from './forestField';
 import { buildForestEnvironment, ForestEnvironmentProps, LumberjackRig } from './lumberProps';
-import { createRiverWaterTexture } from './proceduralTextures';
+import { createPineBarkTexture, createRiverWaterTexture } from './proceduralTextures';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 interface SaveState {
   version: number;
@@ -147,6 +148,7 @@ export class TimberfallScene {
   private riverMesh!: THREE.Mesh;
   private riverMat!: THREE.MeshPhongMaterial | THREE.MeshLambertMaterial;
   private riverTex!: THREE.CanvasTexture;
+  private barkTex!: THREE.CanvasTexture;
   private skyMesh!: THREE.Mesh;
   private sunLight!: THREE.DirectionalLight;
 
@@ -711,10 +713,47 @@ export class TimberfallScene {
     this.scene.add(sun.target);
     this.sunLight = sun;
 
-    // Forest floor
+    // Forest floor with Minecraft-shader-inspired moss, wet riverbank & dappled sun-glint shader
     const groundGeo = new THREE.PlaneGeometry(860, 860, 1, 1);
     groundGeo.rotateX(-Math.PI / 2);
-    const groundMat = new THREE.MeshLambertMaterial({ color: 0x2f5e36 });
+    const groundMat = new THREE.MeshLambertMaterial({ color: 0x34673c });
+    groundMat.customProgramCacheKey = () => 'tf-forest-ground-v1';
+    groundMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime = this.windUniforms.uTime;
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          varying vec3 vGroundWorldPos;`,
+        )
+        .replace(
+          '#include <worldpos_vertex>',
+          `#include <worldpos_vertex>
+          vGroundWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          uniform float uTime;
+          varying vec3 vGroundWorldPos;`,
+        )
+        .replace(
+          '#include <tonemapping_fragment>',
+          `vec2 gXZ = vGroundWorldPos.xz;
+          float n1 = sin(gXZ.x * 0.28) * cos(gXZ.y * 0.28);
+          float n2 = sin(gXZ.x * 0.85 + 1.3) * sin(gXZ.y * 0.78 - 0.9);
+          float moss = smoothstep(-0.4, 0.7, n1 * 0.65 + n2 * 0.35);
+          vec3 lushMoss = gl_FragColor.rgb * 1.18 + vec3(0.02, 0.05, 0.01);
+          vec3 richSoil = gl_FragColor.rgb * 0.78 + vec3(0.05, 0.03, 0.01);
+          gl_FragColor.rgb = mix(richSoil, lushMoss, moss);
+          float bankMask = 1.0 - smoothstep(4.2, 6.2, abs(gXZ.x));
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.24, 0.16, 0.09), bankMask * 0.72);
+          float dapple = smoothstep(0.3, 0.9, sin(gXZ.x * 0.42 + uTime * 0.35) * cos(gXZ.y * 0.42 - uTime * 0.28));
+          gl_FragColor.rgb += vec3(0.04, 0.05, 0.02) * dapple;
+          #include <tonemapping_fragment>`,
+        );
+    };
     this.groundMesh = new THREE.Mesh(groundGeo, groundMat);
     this.groundMesh.receiveShadow = true;
     this.scene.add(this.groundMesh);
@@ -736,7 +775,7 @@ export class TimberfallScene {
         });
 
     this.riverMat.customProgramCacheKey = () =>
-      this.isLowPowerMobile ? 'tf-river-mob-v1' : 'tf-river-hq-v1';
+      this.isLowPowerMobile ? 'tf-river-mob-v2' : 'tf-river-hq-v2';
     this.riverMat.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = this.windUniforms.uTime;
       shader.uniforms.uSunDir = { value: sunDir };
@@ -762,13 +801,18 @@ export class TimberfallScene {
         .replace(
           '#include <tonemapping_fragment>',
           `vec2 rXZ = vRivWorldPos.xz;
-          float bankEdge = smoothstep(3.4, 4.2, abs(rXZ.x));
-          float streak = sin(rXZ.x * 2.5 + sin(rXZ.z * 0.4 - uTime * 3.8)) * cos(rXZ.z * 0.6 - uTime * 4.5);
-          float foam = smoothstep(0.45, 0.95, streak) * 0.25 + bankEdge * 0.42;
+          float bankEdge = smoothstep(3.3, 4.2, abs(rXZ.x));
+          float w1 = sin(rXZ.x * 2.5 + sin(rXZ.z * 0.4 - uTime * 3.8));
+          float w2 = cos(rXZ.z * 0.65 - uTime * 4.6);
+          float foam = smoothstep(0.45, 0.95, w1 * w2) * 0.28 + bankEdge * 0.46;
           vec3 viewDirW = normalize(cameraPosition - vRivWorldPos);
           float fresnel = pow(1.0 - clamp(viewDirW.y, 0.0, 1.0), 3.0);
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.42, 0.76, 0.96), fresnel * 0.34);
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.85, 0.96, 1.0), clamp(foam, 0.0, 0.65));
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.42, 0.76, 0.96), fresnel * 0.36);
+          vec3 waveN = normalize(vec3(w1 * 0.16, 1.0, w2 * 0.16));
+          vec3 halfV = normalize(uSunDir + viewDirW);
+          float glint = pow(max(dot(waveN, halfV), 0.0), 42.0);
+          gl_FragColor.rgb += vec3(1.0, 0.95, 0.8) * glint * 0.48;
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.86, 0.97, 1.0), clamp(foam, 0.0, 0.68));
           #include <tonemapping_fragment>`,
         );
     };
@@ -780,13 +824,24 @@ export class TimberfallScene {
   }
 
   private initTreeAndLogAssets() {
-    this.trunkGeo = new THREE.CylinderGeometry(0.18, 0.28, 2.2, 7);
-    this.trunkGeo.translate(0, 1.1, 0);
-    this.crownGeo = new THREE.ConeGeometry(1.18, 3.2, 7);
-    this.crownGeo.translate(0, 3.1, 0);
+    this.barkTex = createPineBarkTexture();
+    this.trunkGeo = new THREE.CylinderGeometry(0.18, 0.3, 2.3, 7);
+    this.trunkGeo.translate(0, 1.15, 0);
 
-    this.trunkMat = new THREE.MeshLambertMaterial({ color: 0x78350f });
-    this.crownMat = new THREE.MeshLambertMaterial({ color: 0x15803d });
+    // 3-tier layered stylized pine crown for rich silhouette
+    const cBottom = new THREE.ConeGeometry(1.32, 1.8, 7);
+    cBottom.translate(0, 2.35, 0);
+    const cMid = new THREE.ConeGeometry(1.04, 1.65, 7);
+    cMid.translate(0, 3.4, 0);
+    const cTop = new THREE.ConeGeometry(0.72, 1.45, 7);
+    cTop.translate(0, 4.35, 0);
+    this.crownGeo = mergeGeometries([cBottom, cMid, cTop])!;
+    cBottom.dispose();
+    cMid.dispose();
+    cTop.dispose();
+
+    this.trunkMat = new THREE.MeshLambertMaterial({ map: this.barkTex });
+    this.crownMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
     this.crownMat.customProgramCacheKey = () => 'tf-pine-wind-v1';
     this.crownMat.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = this.windUniforms.uTime;
@@ -812,6 +867,11 @@ export class TimberfallScene {
     this.fallingCrownMesh = new THREE.InstancedMesh(this.crownGeo, this.crownMat, this.MAX_FALLING);
     this.fallingTrunkMesh.frustumCulled = false;
     this.fallingCrownMesh.frustumCulled = false;
+    this._pColor.setHex(0x166534);
+    for (let i = 0; i < this.MAX_FALLING; i++) {
+      this.fallingCrownMesh.setColorAt(i, this._pColor);
+    }
+    if (this.fallingCrownMesh.instanceColor) this.fallingCrownMesh.instanceColor.needsUpdate = true;
     this.fallingTrunkMesh.count = 0;
     this.fallingCrownMesh.count = 0;
     this.scene.add(this.fallingTrunkMesh, this.fallingCrownMesh);
@@ -1536,6 +1596,7 @@ export class TimberfallScene {
   private onContextRestored = () => {
     this.contextLost = false;
     this.riverTex.needsUpdate = true;
+    this.barkTex.needsUpdate = true;
     this.envProps.restoreTextures();
     this.onContextLostChange?.(false);
     this.onResize();
@@ -1615,6 +1676,7 @@ export class TimberfallScene {
     disposeObjectTree(this.groundMesh);
     disposeObjectTree(this.riverMesh);
     this.riverTex?.dispose();
+    this.barkTex?.dispose();
     disposeObjectTree(this.skyMesh);
     if (this.particleMesh) {
       this.particleMesh.geometry.dispose();
@@ -1916,6 +1978,7 @@ export class TimberfallScene {
             });
           }
           this.spawnParticles(ft.x, ft.z, 3, 0x854d0e);
+          this.spawnParticles(ft.x + ft.fallDirX * 2.2, ft.z + ft.fallDirZ * 2.2, 3, 0x22c55e);
         }
         this.dominoCombo = Math.min(8, Math.max(this.dominoCombo, felledTrees.length, maxDepth));
         this.dominoTimer = 3.0;
@@ -2037,6 +2100,7 @@ export class TimberfallScene {
         l.vz *= Math.exp(-3 * dt);
         if (Math.abs(l.x) <= RIVER_HALF_WIDTH) {
           soundEngine.playSplash();
+          this.spawnParticles(l.x, l.z, 4, 0xbae6fd);
         }
       } else {
         // Rushing river current South (+Z) toward Sawmill!
@@ -2074,7 +2138,8 @@ export class TimberfallScene {
         this.totalLogsDelivered += 1;
         this.grantXp(4.5);
         soundEngine.playSawmillCash();
-        this.spawnParticles(SAWMILL_POS.x, SAWMILL_POS.z - 1.5, 2, 0x34d399);
+        this.spawnParticles(SAWMILL_POS.x, SAWMILL_POS.z - 1.5, 4, 0xfde047);
+        this.spawnParticles(SAWMILL_POS.x + 1.4, SAWMILL_POS.z, 2, 0xd97706);
         this.checkZoneCompletion();
         continue;
       }

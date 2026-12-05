@@ -38,6 +38,32 @@ export function createRiverWaterTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+export function createPineBarkTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(64, 64);
+  ctx.fillStyle = '#5c3317';
+  ctx.fillRect(0, 0, 64, 64);
+
+  const barkColors = ['#4a2710', '#6e3d1e', '#3b1e0b', '#7c4726'];
+  for (let x = 0; x < 64; x += 4) {
+    ctx.fillStyle = barkColors[(x / 4) % barkColors.length];
+    ctx.fillRect(x, 0, 4, 64);
+    for (let y = 0; y < 64; y += 8) {
+      if ((x + y) % 16 === 0) {
+        ctx.fillStyle = '#2d1607';
+        ctx.fillRect(x + 1, y, 2, 5);
+      }
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestMipmapLinearFilter;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export function createSawmillPlankTexture(): THREE.CanvasTexture {
   const [canvas, ctx] = makeCanvas(128, 128);
   ctx.fillStyle = '#7c4a24';
