@@ -1,4 +1,6 @@
 import {
+  CharacterDef,
+  CharacterId,
   CrewUpgradeDef,
   CrewUpgradeId,
   RelicDef,
@@ -12,6 +14,81 @@ import {
   UpgradeDef,
   UpgradeId,
 } from '../types/game';
+
+export const CHARACTERS: CharacterDef[] = [
+  {
+    id: 'classic_logger',
+    name: 'Redwood Paul',
+    tagline: 'Crimson buffalo-plaid flannel, indigo overalls & bright headlamp hardhat.',
+    flannelBase: '#991b1b',
+    flannelDark: '#450a0a',
+    flannelAccent: '#dc2626',
+    denimColor: 0x25476e,
+    hatColor: 0xfacc15,
+    hatTrimColor: 0xca8a04,
+    beardColor: 0x4a2915,
+    skinColor: 0xf2c2a2,
+    packColor: 0x3f6212,
+    swatchHex: '#dc2626',
+    hatStyle: 'hardhat',
+  },
+  {
+    id: 'emerald_warden',
+    name: 'Cedar Warden',
+    tagline: 'Forest-emerald plaid wool, moss canvas overalls & wide forester hat.',
+    flannelBase: '#166534',
+    flannelDark: '#052e16',
+    flannelAccent: '#22c55e',
+    denimColor: 0x3f4e34,
+    hatColor: 0x78350f,
+    hatTrimColor: 0xd97706,
+    beardColor: 0x7c2d12,
+    skinColor: 0xe6ad8a,
+    packColor: 0x713f12,
+    swatchHex: '#16a34a',
+    hatStyle: 'forester',
+  },
+  {
+    id: 'midnight_sawyer',
+    name: 'Nightshift Jack',
+    tagline: 'Blaze-orange & slate plaid shirt, dark iron overalls & LED logger beanie.',
+    flannelBase: '#c2410c',
+    flannelDark: '#1e293b',
+    flannelAccent: '#fb923c',
+    denimColor: 0x1e293b,
+    hatColor: 0x334155,
+    hatTrimColor: 0xf97316,
+    beardColor: 0x18181b,
+    skinColor: 0xd49674,
+    packColor: 0x292524,
+    swatchHex: '#f97316',
+    hatStyle: 'beanie',
+  },
+  {
+    id: 'gold_prospector',
+    name: 'Yukon Ridge',
+    tagline: 'Amber-ochre flannel coat, sepia denim & rugged frontier cowboy brim.',
+    flannelBase: '#a16207',
+    flannelDark: '#422006',
+    flannelAccent: '#facc15',
+    denimColor: 0x451a03,
+    hatColor: 0x92400e,
+    hatTrimColor: 0xfbbf24,
+    beardColor: 0x94a3b8,
+    skinColor: 0xf1c2a0,
+    packColor: 0x4c1d95,
+    swatchHex: '#eab308',
+    hatStyle: 'cowboy',
+  },
+];
+
+export const CHARACTER_MAP: Record<CharacterId, CharacterDef> = CHARACTERS.reduce(
+  (acc, c) => {
+    acc[c.id] = c;
+    return acc;
+  },
+  {} as Record<CharacterId, CharacterDef>,
+);
 
 export const SAVE_KEY = 'timberfall_v1';
 export const TOTAL_ZONES = 15;

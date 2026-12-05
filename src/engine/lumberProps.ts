@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { TOOL_MAP } from '../data/gameData';
-import { ToolId } from '../types/game';
+import { CHARACTER_MAP, TOOL_MAP } from '../data/gameData';
+import { CharacterId, ToolId } from '../types/game';
 import { RIVER_HALF_WIDTH, SAWMILL_INTERACT_RADIUS, SAWMILL_POS } from './forestField';
 import {
   createCobbleTexture,
@@ -26,17 +26,87 @@ export class LumberjackRig {
   private headGroup = new THREE.Group();
   private carriedLogGroup = new THREE.Group();
   private stunStarsGroup = new THREE.Group();
+  private hatGroup = new THREE.Group();
   private chopRing!: THREE.Mesh;
   private aimArrow!: THREE.Mesh;
   private toolGroup = new THREE.Group();
   private sawChain: THREE.Object3D | null = null;
   private swingPhase = 0;
   private flannelTex: THREE.CanvasTexture;
+  private flannelMat!: THREE.MeshLambertMaterial;
+  private denimMat!: THREE.MeshLambertMaterial;
+  private denimDarkMat!: THREE.MeshLambertMaterial;
+  private beardMat!: THREE.MeshLambertMaterial;
+  private skinMat!: THREE.MeshLambertMaterial;
+  private skinShadeMat!: THREE.MeshLambertMaterial;
+  private packMat!: THREE.MeshLambertMaterial;
 
-  constructor() {
-    this.flannelTex = createFlannelTexture();
+  constructor(initialCharacter: CharacterId = 'classic_logger') {
+    const def = CHARACTER_MAP[initialCharacter] || CHARACTER_MAP.classic_logger;
+    this.flannelTex = createFlannelTexture(def.flannelBase, def.flannelDark, def.flannelAccent);
     this.buildCharacter();
+    this.setCharacter(initialCharacter);
     this.setTool('hatchet');
+  }
+
+  public setCharacter(characterId: CharacterId) {
+    const def = CHARACTER_MAP[characterId] || CHARACTER_MAP.classic_logger;
+    this.flannelTex.dispose();
+    this.flannelTex = createFlannelTexture(def.flannelBase, def.flannelDark, def.flannelAccent);
+    this.flannelMat.map = this.flannelTex;
+    this.flannelMat.needsUpdate = true;
+
+    this.denimMat.color.setHex(def.denimColor);
+    this.denimDarkMat.color.setHex(def.denimColor).multiplyScalar(0.76);
+    this.beardMat.color.setHex(def.beardColor);
+    this.skinMat.color.setHex(def.skinColor);
+    this.skinShadeMat.color.setHex(def.skinColor).multiplyScalar(0.9);
+    this.packMat.color.setHex(def.packColor);
+
+    this.rebuildHat(def);
+  }
+
+  private rebuildHat(def: (typeof CHARACTER_MAP)[CharacterId]) {
+    this.disposeGroup(this.hatGroup);
+    while (this.hatGroup.children.length > 0) this.hatGroup.remove(this.hatGroup.children[0]);
+
+    const hatMat = new THREE.MeshLambertMaterial({ color: def.hatColor });
+    const hatTrimMat = new THREE.MeshLambertMaterial({ color: def.hatTrimColor });
+    const lampHousingMat = new THREE.MeshLambertMaterial({ color: 0x1c1917 });
+    const lampGlowMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+
+    if (def.hatStyle === 'hardhat') {
+      const helmetCrown = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.16, 0.5), hatMat);
+      helmetCrown.position.set(0, 0.48, 0);
+      helmetCrown.castShadow = true;
+      const helmetTop = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.07, 0.4), hatTrimMat);
+      helmetTop.position.set(0, 0.58, 0.02);
+      const helmetBrim = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.05, 0.16), hatMat);
+      helmetBrim.position.set(0, 0.42, -0.28);
+      const lampHousing = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.09), lampHousingMat);
+      lampHousing.position.set(0, 0.5, -0.27);
+      const lampLens = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.07, 0.03), lampGlowMat);
+      lampLens.position.set(0, 0.5, -0.32);
+      this.hatGroup.add(helmetCrown, helmetTop, helmetBrim, lampHousing, lampLens);
+    } else if (def.hatStyle === 'forester' || def.hatStyle === 'cowboy') {
+      const brim = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.05, 0.76), hatMat);
+      brim.position.set(0, 0.46, 0);
+      brim.castShadow = true;
+      const crown = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.2, 0.46), hatMat);
+      crown.position.set(0, 0.56, 0);
+      const band = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.06, 0.48), hatTrimMat);
+      band.position.set(0, 0.5, 0);
+      this.hatGroup.add(brim, crown, band);
+    } else {
+      // Nightshift beanie + glowing headlamp strap
+      const beanie = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.18, 0.48), hatMat);
+      beanie.position.set(0, 0.48, 0);
+      const cuff = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.08, 0.5), hatTrimMat);
+      cuff.position.set(0, 0.42, 0);
+      const lampLens = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.07, 0.04), lampGlowMat);
+      lampLens.position.set(0, 0.43, -0.26);
+      this.hatGroup.add(beanie, cuff, lampLens);
+    }
   }
 
   public restoreTextures() {
@@ -70,22 +140,27 @@ export class LumberjackRig {
     this.aimArrow.position.set(0, 0.14, -1.65);
     this.root.add(this.aimArrow);
 
-    const skinMat = new THREE.MeshLambertMaterial({ color: 0xf2c2a2 });
-    const skinShadeMat = new THREE.MeshLambertMaterial({ color: 0xdfa382 });
-    const flannelMat = new THREE.MeshLambertMaterial({ map: this.flannelTex });
-    const denimMat = new THREE.MeshLambertMaterial({ color: 0x25476e });
-    const denimDarkMat = new THREE.MeshLambertMaterial({ color: 0x1a3454 });
+    this.skinMat = new THREE.MeshLambertMaterial({ color: 0xf2c2a2 });
+    this.skinShadeMat = new THREE.MeshLambertMaterial({ color: 0xdfa382 });
+    this.flannelMat = new THREE.MeshLambertMaterial({ map: this.flannelTex });
+    this.denimMat = new THREE.MeshLambertMaterial({ color: 0x25476e });
+    this.denimDarkMat = new THREE.MeshLambertMaterial({ color: 0x1a3454 });
     const bootMat = new THREE.MeshLambertMaterial({ color: 0x451a03 });
     const soleMat = new THREE.MeshLambertMaterial({ color: 0x1c1917 });
-    const beardMat = new THREE.MeshLambertMaterial({ color: 0x4a2915 });
-    const hatMat = new THREE.MeshLambertMaterial({ color: 0xfacc15 });
-    const hatTrimMat = new THREE.MeshLambertMaterial({ color: 0xca8a04 });
+    this.beardMat = new THREE.MeshLambertMaterial({ color: 0x4a2915 });
     const beltMat = new THREE.MeshLambertMaterial({ color: 0x292524 });
     const brassMat = new THREE.MeshPhongMaterial({ color: 0xf59e0b, shininess: 90, specular: 0xfef08a });
-    const packMat = new THREE.MeshLambertMaterial({ color: 0x3f6212 });
+    this.packMat = new THREE.MeshLambertMaterial({ color: 0x3f6212 });
     const whiteMat = new THREE.MeshLambertMaterial({ color: 0xf8fafc });
     const pupilMat = new THREE.MeshLambertMaterial({ color: 0x0f172a });
-    const lampGlowMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+
+    const skinMat = this.skinMat;
+    const skinShadeMat = this.skinShadeMat;
+    const flannelMat = this.flannelMat;
+    const denimMat = this.denimMat;
+    const denimDarkMat = this.denimDarkMat;
+    const beardMat = this.beardMat;
+    const packMat = this.packMat;
 
     // Articulated Legs (1.85m Hytale/Minecraft voxel proportions)
     const buildLeg = (pivot: THREE.Group, xPos: number) => {
@@ -160,30 +235,13 @@ export class LumberjackRig {
     const beardTip = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.1, 0.12), beardMat);
     beardTip.position.set(0, -0.02, -0.19);
 
-    // Logger Hardhat with Brim & Glowing Headlamp
-    const helmetCrown = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.16, 0.5), hatMat);
-    helmetCrown.position.set(0, 0.48, 0);
-    helmetCrown.castShadow = true;
-    const helmetTop = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.07, 0.4), hatTrimMat);
-    helmetTop.position.set(0, 0.58, 0.02);
-    const helmetBrim = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.05, 0.16), hatMat);
-    helmetBrim.position.set(0, 0.42, -0.28);
-    const lampHousing = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.09), soleMat);
-    lampHousing.position.set(0, 0.5, -0.27);
-    const lampLens = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.07, 0.03), lampGlowMat);
-    lampLens.position.set(0, 0.5, -0.32);
-
     this.headGroup.add(
       head,
       nose,
       jawBeard,
       mustache,
       beardTip,
-      helmetCrown,
-      helmetTop,
-      helmetBrim,
-      lampHousing,
-      lampLens,
+      this.hatGroup,
     );
 
     // Dizzy Stun Stars Ring above head

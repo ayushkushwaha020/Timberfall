@@ -1,5 +1,5 @@
 import React from 'react';
-import { TOOL_MAP } from '../data/gameData';
+import { CHARACTER_MAP, TOOL_MAP } from '../data/gameData';
 import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
 import { GameStatsSnapshot, PovMode } from '../types/game';
 import {
@@ -17,6 +17,7 @@ import {
   SendHorizontal,
   ShoppingBag,
   Trees,
+  User,
   Volume2,
   VolumeX,
   Waves,
@@ -42,6 +43,7 @@ interface HUDProps {
   onTriggerSurge: () => void;
   onResetValley: () => void;
   onSetPov: (mode: PovMode) => void;
+  onCycleCharacter: () => void;
 }
 
 export const HUD: React.FC<HUDProps> = ({
@@ -63,6 +65,7 @@ export const HUD: React.FC<HUDProps> = ({
   onTriggerSurge,
   onResetValley,
   onSetPov,
+  onCycleCharacter,
 }) => {
   const tool = TOOL_MAP[stats.equippedTool];
   const carryPct = Math.min(100, (stats.carriedLogs / Math.max(1, stats.carryCapacity)) * 100);
@@ -212,6 +215,24 @@ export const HUD: React.FC<HUDProps> = ({
               </div>
             </>
           )}
+
+          <div className="flex flex-col items-center">
+            <button
+              type="button"
+              onClick={onCycleCharacter}
+              title={`Switch Character: ${CHARACTER_MAP[stats.characterId].name} (C)`}
+              aria-label={`Switch Character ${CHARACTER_MAP[stats.characterId].name} (C)`}
+              className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-full border border-stone-700/70 bg-stone-950/70 px-3 py-2 text-xs font-semibold text-stone-100 shadow-lg backdrop-blur-md hover:border-sky-400/60"
+            >
+              <User className="h-4 w-4 text-sky-400" />
+              <span className="hidden md:inline">{CHARACTER_MAP[stats.characterId].name}</span>
+            </button>
+            {!stats.isTouchDevice && (
+              <span className="mt-0.5 rounded bg-stone-950/80 px-1.5 py-0.5 text-[9px] font-bold text-stone-300">
+                [C]
+              </span>
+            )}
+          </div>
 
           <div className="flex flex-col items-center">
             <button
@@ -461,9 +482,9 @@ export const HUD: React.FC<HUDProps> = ({
               </div>
               <div className="rounded-lg bg-stone-900/90 px-2.5 py-1.5">
                 <span className="font-bold text-cyan-300">
-                  {stats.isTouchDevice ? 'Jump + Surge' : 'B / J / Q / Space'}
+                  {stats.isTouchDevice ? 'Jump + Surge' : 'B / J / Q / C / Space'}
                 </span>{' '}
-                — Shop / Skills / Surge / Jump
+                — Shop / Skills / Surge / Hero / Jump
               </div>
             </div>
           </div>

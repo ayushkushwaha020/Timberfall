@@ -12,6 +12,7 @@ const JournalModal = lazy(() =>
   import('./components/JournalModal').then((m) => ({ default: m.JournalModal })),
 );
 import {
+  CharacterId,
   CrewUpgradeId,
   GameStatsSnapshot,
   PovMode,
@@ -41,6 +42,7 @@ const INITIAL_STATS: GameStatsSnapshot = {
   xp: 0,
   xpToNext: 40,
   skillPoints: 0,
+  characterId: 'classic_logger',
   equippedTool: 'hatchet',
   unlockedTools: ['hatchet'],
   upgrades: { edge: 0, reach: 0, carry: 0, bounty: 0, boots: 0 },
@@ -322,6 +324,7 @@ export function App() {
         onTriggerSurge={() => sceneRef.current?.triggerSurge()}
         onResetValley={() => sceneRef.current?.resetSave()}
         onSetPov={(m: PovMode) => sceneRef.current?.setPovMode(m)}
+        onCycleCharacter={() => sceneRef.current?.cycleCharacter()}
       />
 
       <ToastFeed toasts={toasts} />
@@ -331,6 +334,7 @@ export function App() {
           <ShopModal
             stats={{ ...stats, isTouchDevice: liveTouchDevice }}
             onClose={() => setModal(null)}
+            onSelectCharacter={(id: CharacterId) => sceneRef.current?.setCharacter(id)}
             onBuyOrEquipTool={(id: ToolId) => sceneRef.current?.buyOrEquipTool(id)}
             onBuyUpgrade={(id: UpgradeId) => sceneRef.current?.buyUpgrade(id)}
             onBuySawmillUpgrade={(id: SawmillUpgradeId) => sceneRef.current?.buySawmillUpgrade(id)}

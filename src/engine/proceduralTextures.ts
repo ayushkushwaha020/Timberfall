@@ -136,18 +136,22 @@ export function createCobbleTexture(): THREE.CanvasTexture {
   return makePixelTex(canvas, 2, 2);
 }
 
-export function createFlannelTexture(): THREE.CanvasTexture {
+export function createFlannelTexture(
+  baseHex = '#991b1b',
+  darkHex = '#450a0a',
+  accentHex = '#dc2626',
+): THREE.CanvasTexture {
   const [canvas, ctx] = makeCanvas(32, 32);
-  ctx.fillStyle = '#991b1b';
+  ctx.fillStyle = baseHex;
   ctx.fillRect(0, 0, 32, 32);
 
   // Buffalo plaid voxel squares
-  ctx.fillStyle = '#450a0a';
+  ctx.fillStyle = darkHex;
   for (let i = 0; i < 32; i += 8) {
     ctx.fillRect(i, 0, 4, 32);
     ctx.fillRect(0, i, 32, 4);
   }
-  ctx.fillStyle = '#dc2626';
+  ctx.fillStyle = accentHex;
   for (let y = 4; y < 32; y += 8) {
     for (let x = 4; x < 32; x += 8) {
       ctx.fillRect(x, y, 4, 4);

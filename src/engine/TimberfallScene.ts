@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { soundEngine } from '../audio/soundEngine';
 import {
   BEAVER_CREW_COST,
+  CHARACTERS,
+  CHARACTER_MAP,
   CREW_UPGRADE_MAP,
   getUpgradeCost,
   getZoneUnlockCost,
@@ -15,6 +17,7 @@ import {
   xpNeededForLevel,
 } from '../data/gameData';
 import {
+  CharacterId,
   CrewUpgradeId,
   GameStatsSnapshot,
   LoggingContractSnapshot,
@@ -60,6 +63,7 @@ interface SaveState {
   level: number;
   xp: number;
   skillPoints: number;
+  characterId?: CharacterId;
   equippedTool: ToolId;
   unlockedTools: ToolId[];
   upgrades: Record<UpgradeId, number>;
@@ -257,6 +261,7 @@ export class TimberfallScene {
   private level = 1;
   private xp = 0;
   private skillPoints = 0;
+  private characterId: CharacterId = 'classic_logger';
   private equippedTool: ToolId = 'hatchet';
   private unlockedTools: Set<ToolId> = new Set(['hatchet']);
   private upgrades: Record<UpgradeId, number> = {
@@ -407,6 +412,7 @@ export class TimberfallScene {
         saved.crewCarriedInCycle,
       );
       this.skills = saved.skills;
+      this.characterId = saved.characterId ?? 'classic_logger';
       this.foundRelicIds = new Set(saved.foundRelicIds);
       revealedIds = saved.revealedRelicIds;
       this.bestDominoChain = saved.bestDominoChain;
@@ -451,6 +457,7 @@ export class TimberfallScene {
     this.buildRelicMeshes();
     this.buildParticlePool();
 
+    this.playerRig.setCharacter(this.characterId);
     this.playerRig.setTool(this.equippedTool);
     this.playerRig.root.position.copy(this.playerPos);
     this.scene.add(this.playerRig.root);
@@ -595,6 +602,11 @@ export class TimberfallScene {
         level: Math.floor(this.sanitizeFinite(p.level, 1, 1, 500)),
         xp: this.sanitizeFinite(p.xp, 0),
         skillPoints: Math.floor(this.sanitizeFinite(p.skillPoints, 0)),
+        characterId:
+          typeof p.characterId === 'string' &&
+          Object.prototype.hasOwnProperty.call(CHARACTER_MAP, p.characterId)
+            ? (p.characterId as CharacterId)
+            : 'classic_logger',
         equippedTool,
         unlockedTools: Array.from(unlockedSet),
         upgrades,
@@ -642,6 +654,7 @@ export class TimberfallScene {
         level: this.level,
         xp: Math.round(this.xp * 100) / 100,
         skillPoints: this.skillPoints,
+        characterId: this.characterId,
         equippedTool: this.equippedTool,
         unlockedTools: Array.from(this.unlockedTools),
         upgrades: { ...this.upgrades },
@@ -801,6 +814,10 @@ export class TimberfallScene {
     this.scene.add(this.skyMesh);
 
     this.scene.add(new THREE.HemisphereLight(0xe0f2fe, 0x14532d, 1.15));
+
+    const coolFill = new THREE.DirectionalLight(0x93c5fd, 0.42);
+    coolFill.position.set(-35, 18, -28);
+    this.scene.add(coolFill);
 
     const sun = new THREE.DirectionalLight(0xfff7ed, 2.05);
     sun.position.copy(sunDir).multiplyScalar(64);
@@ -1362,6 +1379,27 @@ export class TimberfallScene {
     this.emitStats();
   }
 
+  public setCharacter(id: CharacterId) {
+    if (!Object.prototype.hasOwnProperty.call(CHARACTER_MAP, id)) return;
+    if (this.characterId === id) return;
+    this.characterId = id;
+    this.playerRig.setCharacter(id);
+    const meta = CHARACTER_MAP[id];
+    this.onToast({
+      title: `Character: ${meta.name}`,
+      subtitle: meta.tagline,
+      tone: 'amber',
+    });
+    this.saveGame();
+    this.emitStats();
+  }
+
+  public cycleCharacter() {
+    const idx = CHARACTERS.findIndex((c) => c.id === this.characterId);
+    const next = CHARACTERS[(idx + 1) % CHARACTERS.length];
+    this.setCharacter(next.id);
+  }
+
   public requestPlay(preferTouch = false) {
     soundEngine.unlock();
     this.hasInteracted = true;
@@ -1698,6 +1736,10 @@ export class TimberfallScene {
       const next: PovMode =
         this.povMode === 'third' ? 'first' : this.povMode === 'first' ? 'second' : 'third';
       this.setPovMode(next);
+      return;
+    }
+    if (e.code === 'KeyC') {
+      this.cycleCharacter();
       return;
     }
     if (e.code === 'Digit1') {
@@ -3035,6 +3077,7 @@ export class TimberfallScene {
       xp: this.xp,
       xpToNext: xpNeededForLevel(this.level),
       skillPoints: this.skillPoints,
+      characterId: this.characterId,
       equippedTool: this.equippedTool,
       unlockedTools: Array.from(this.unlockedTools),
       upgrades: { ...this.upgrades },

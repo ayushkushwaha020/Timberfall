@@ -1,5 +1,28 @@
 export type PovMode = 'first' | 'second' | 'third';
 
+export type CharacterId =
+  | 'classic_logger'
+  | 'emerald_warden'
+  | 'midnight_sawyer'
+  | 'gold_prospector';
+
+export interface CharacterDef {
+  id: CharacterId;
+  name: string;
+  tagline: string;
+  flannelBase: string;
+  flannelDark: string;
+  flannelAccent: string;
+  denimColor: number;
+  hatColor: number;
+  hatTrimColor: number;
+  beardColor: number;
+  skinColor: number;
+  packColor: number;
+  swatchHex: string;
+  hatStyle: 'hardhat' | 'forester' | 'beanie' | 'cowboy';
+}
+
 export type ToolId =
   | 'hatchet'
   | 'felling_axe'
@@ -130,6 +153,7 @@ export interface GameStatsSnapshot {
   xp: number;
   xpToNext: number;
   skillPoints: number;
+  characterId: CharacterId;
   equippedTool: ToolId;
   unlockedTools: ToolId[];
   upgrades: Record<UpgradeId, number>;

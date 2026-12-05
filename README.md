@@ -8,6 +8,7 @@ A 3D Lumberjack, Domino Tree-Felling & River Log-Driving browser game built with
 - **Manual Hauling & River Log-Driving:** Pick up felled logs along the forest floor, carry them to the **Sawmill Lodge** (`F`), or press `G` (or tap **Toss**) to chuck carried logs into the rushing river rapids downstream.
 - **Rare Trees, Hazards & Fever Combos:** Hunt **Golden Pines**, **Amber Sap Pines**, and **Ancient Ironwoods** while dodging falling trunks, clearing **River Logjams**, and fending off the patrolling **Grizzly Bear** to keep your **Fever Multiplier (`x1`–`x3`)** alive.
 - **Sawmill Yard Upgrades & Contracts:** Upgrade the **Log Sorter Chute**, **Brick Drying Kiln**, and **Timber Wagon**, and complete timed **Logging Contracts** for cash rushes.
+- **4 Switchable Lumberjack Characters (`C` or Shop):** Swap live between **Redwood Paul**, **Cedar Warden**, **Nightshift Jack**, and **Yukon Ridge** with distinct crisp buffalo-plaid shirts, custom overalls/packs, and unique hats (`hardhat`, `forester`, `beanie`, `cowboy`).
 - **5 Tools & Gear Upgrades:** Progress from the `Camp Hatchet` and `Double-Bit Felling Axe` to the `Gas Chainsaw`, `Twin-Bar Ripper`, and `Timber Titan Saw`.
 - **Autonomous Beaver Crew & 15 Ridges:** Hire a beaver log-driving crew to shuttle logs and earn Dam Bonuses across 15 forest ridges, 12 skills, and 8 hidden relics.
 
@@ -18,7 +19,7 @@ A 3D Lumberjack, Domino Tree-Felling & River Log-Driving browser game built with
 - **Jump:** `Space` (Desktop) or **Jump** button (Mobile)
 - **Deliver at Sawmill:** `F` (or tap prompt)
 - **Timber Surge:** `Q` (when unlocked)
-- **Switch POV:** `1` / `2` / `3` / `V`
+- **Switch POV:** `1` / `2` / `3` / `V` | **Switch Character:** `C`
 - **Shop:** `B` | **Skills & Relics:** `J` | **Sound:** `M` | **Pause:** `Esc`
 
 ## Local Development

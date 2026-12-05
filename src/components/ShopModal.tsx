@@ -1,6 +1,7 @@
 import React, { useRef } from 'react';
 import {
   BEAVER_CREW_COST,
+  CHARACTERS,
   CREW_UPGRADES,
   getUpgradeCost,
   SAWMILL_UPGRADES,
@@ -9,17 +10,19 @@ import {
 } from '../data/gameData';
 import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
 import {
+  CharacterId,
   CrewUpgradeId,
   GameStatsSnapshot,
   SawmillUpgradeId,
   ToolId,
   UpgradeId,
 } from '../types/game';
-import { Axe, Bot, Check, Factory, Lock, ShoppingBag, Wrench, X } from 'lucide-react';
+import { Axe, Bot, Check, Factory, Lock, ShoppingBag, User, Wrench, X } from 'lucide-react';
 
 interface ShopModalProps {
   stats: GameStatsSnapshot;
   onClose: () => void;
+  onSelectCharacter: (id: CharacterId) => void;
   onBuyOrEquipTool: (id: ToolId) => void;
   onBuyUpgrade: (id: UpgradeId) => void;
   onBuySawmillUpgrade: (id: SawmillUpgradeId) => void;
@@ -30,6 +33,7 @@ interface ShopModalProps {
 export const ShopModal: React.FC<ShopModalProps> = ({
   stats,
   onClose,
+  onSelectCharacter,
   onBuyOrEquipTool,
   onBuyUpgrade,
   onBuySawmillUpgrade,
@@ -90,6 +94,45 @@ export const ShopModal: React.FC<ShopModalProps> = ({
 
         <div className="touch-pan-y grid flex-1 grid-cols-1 gap-6 overflow-y-auto p-4 sm:p-6 lg:grid-cols-2">
           <div>
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-sky-400">
+                <User className="h-4 w-4" />
+                Lumberjack Character
+              </div>
+              <span className="text-[11px] text-stone-400">Free switch • Press [C]</span>
+            </div>
+            <div className="mb-5 grid grid-cols-2 gap-2">
+              {CHARACTERS.map((ch) => {
+                const active = stats.characterId === ch.id;
+                return (
+                  <button
+                    key={ch.id}
+                    type="button"
+                    onClick={() => onSelectCharacter(ch.id)}
+                    className={`rounded-xl border p-2.5 text-left transition ${
+                      active
+                        ? 'border-sky-400 bg-sky-500/15 shadow-sm'
+                        : 'border-stone-800 bg-stone-900/75 hover:border-stone-600'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="h-3.5 w-3.5 shrink-0 rounded-full border border-white/40"
+                          style={{ backgroundColor: ch.swatchHex }}
+                        />
+                        <span className="text-xs font-bold text-stone-100">{ch.name}</span>
+                      </div>
+                      {active && <Check className="h-3.5 w-3.5 shrink-0 text-sky-300" />}
+                    </div>
+                    <div className="mt-1 line-clamp-2 text-[10px] leading-snug text-stone-400">
+                      {ch.tagline}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
             <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-amber-400">
               <Axe className="h-4 w-4" />
               Axes &amp; Chainsaws
