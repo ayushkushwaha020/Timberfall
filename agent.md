@@ -14,14 +14,15 @@
 ---
 
 ## 2. Commit History & Count
-- **Total Commits:** `6`
+- **Total Commits:** `7`
 - **Recorded History:**
   1. `d9a3e50` | `2026-02-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: initialize Timberfall 3D lumberjack & river log-driving game` (`31` files, `10,388` insertions)
   2. `d08def2` | `2026-12-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `docs: record GitHub origin remote in agent.md`
   3. `c26eac1` | `2026-12-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: upgrade 3-tier pines, moss/river shaders, splash/sawmill bursts, and lazy modals`
   4. `0ebbb4e` | `2026-12-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: voxel overhaul, towering pines, skill-based domino 1/2/3, manual log toss, and fall stun hazard`
   5. `5732206` | `2026-12-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: add grizzly hazard, river logjams, rare trees, sawmill yard upgrades, contracts, fever & target HUD`
-  6. `HEAD` (`feat: add 4 switchable lumberjack characters, crisp plaid customization & fill lighting`) | `2026-12-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Added 4 live-switchable Lumberjack heroes (`classic_logger`, `emerald_warden`, `midnight_sawyer`, `gold_prospector`) with parameterized buffalo-plaid flannel textures, custom overalls/packs, 4 distinct hat styles (`hardhat`, `forester`, `beanie`, `cowboy`), `[C]` key / HUD Character pill / 2x2 Shop selector, persisted `characterId`, and cool directional bounce lighting
+  6. `fa3c5f9` | `2026-12-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: add 4 switchable lumberjack characters, crisp plaid customization & fill lighting`
+  7. `HEAD` (`style: upgrade desktop sun shadow map resolution to 2048px`) | `2026-12-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Upgraded desktop directional shadow map resolution to `2048px` for crisper Minecraft-style voxel shadows
 
 ---
 

@@ -822,7 +822,7 @@ export class TimberfallScene {
     const sun = new THREE.DirectionalLight(0xfff7ed, 2.05);
     sun.position.copy(sunDir).multiplyScalar(64);
     sun.castShadow = true;
-    const shadowSize = this.isLowPowerMobile ? 512 : 1024;
+    const shadowSize = this.isLowPowerMobile ? 512 : 2048;
     sun.shadow.mapSize.set(shadowSize, shadowSize);
     sun.shadow.camera.near = 8;
     sun.shadow.camera.far = 160;
