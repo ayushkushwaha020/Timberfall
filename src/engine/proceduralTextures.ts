@@ -237,3 +237,27 @@ export class SawmillDisplayBoard {
     this.texture.needsUpdate = true;
   }
 }
+
+export function createSkinPixelTexture(skinHex: number): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(16, 16);
+  const base = new THREE.Color(skinHex);
+  const hi = base.clone().offsetHSL(0, -0.02, 0.055);
+  const lo = base.clone().multiplyScalar(0.92);
+  const blush = base.clone().lerp(new THREE.Color(0xe87a70), 0.18);
+
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) {
+      const h = (x * 73 + y * 151) % 13;
+      let col = base;
+      if (x === 0 || x === 15 || y === 15) col = lo;
+      else if (h < 3) col = hi;
+      else if (h === 12) col = lo;
+      if ((y === 9 || y === 10) && (x === 3 || x === 4 || x === 11 || x === 12)) {
+        col = blush;
+      }
+      ctx.fillStyle = `#${col.getHexString()}`;
+      ctx.fillRect(x, y, 1, 1);
+    }
+  }
+  return makePixelTex(canvas, 1, 1);
+}

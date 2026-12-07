@@ -7,6 +7,7 @@ import {
   createFlannelTexture,
   createPineBarkTexture,
   createSawmillPlankTexture,
+  createSkinPixelTexture,
   SawmillDisplayBoard,
 } from './proceduralTextures';
 
@@ -33,6 +34,8 @@ export class LumberjackRig {
   private sawChain: THREE.Object3D | null = null;
   private swingPhase = 0;
   private flannelTex: THREE.CanvasTexture;
+  private skinTex!: THREE.CanvasTexture;
+  private shadowDisc!: THREE.Mesh;
   private flannelMat!: THREE.MeshLambertMaterial;
   private denimMat!: THREE.MeshLambertMaterial;
   private denimDarkMat!: THREE.MeshLambertMaterial;
@@ -59,7 +62,11 @@ export class LumberjackRig {
     this.denimMat.color.setHex(def.denimColor);
     this.denimDarkMat.color.setHex(def.denimColor).multiplyScalar(0.76);
     this.beardMat.color.setHex(def.beardColor);
-    this.skinMat.color.setHex(def.skinColor);
+    this.skinTex?.dispose();
+    this.skinTex = createSkinPixelTexture(def.skinColor);
+    this.skinMat.map = this.skinTex;
+    this.skinMat.color.setHex(0xffffff);
+    this.skinMat.needsUpdate = true;
     this.skinShadeMat.color.setHex(def.skinColor).multiplyScalar(0.9);
     this.packMat.color.setHex(def.packColor);
 
@@ -111,6 +118,7 @@ export class LumberjackRig {
 
   public restoreTextures() {
     this.flannelTex.needsUpdate = true;
+    this.skinTex.needsUpdate = true;
   }
 
   private buildCharacter() {
@@ -140,7 +148,22 @@ export class LumberjackRig {
     this.aimArrow.position.set(0, 0.14, -1.65);
     this.root.add(this.aimArrow);
 
-    this.skinMat = new THREE.MeshLambertMaterial({ color: 0xf2c2a2 });
+    const shadowGeo = new THREE.CircleGeometry(0.58, 24);
+    shadowGeo.rotateX(-Math.PI / 2);
+    this.shadowDisc = new THREE.Mesh(
+      shadowGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0x090d0b,
+        transparent: true,
+        opacity: 0.28,
+        depthWrite: false,
+      }),
+    );
+    this.shadowDisc.position.y = 0.03;
+    this.root.add(this.shadowDisc);
+
+    this.skinTex = createSkinPixelTexture(0xf2c2a2);
+    this.skinMat = new THREE.MeshLambertMaterial({ color: 0xffffff, map: this.skinTex });
     this.skinShadeMat = new THREE.MeshLambertMaterial({ color: 0xdfa382 });
     this.flannelMat = new THREE.MeshLambertMaterial({ map: this.flannelTex });
     this.denimMat = new THREE.MeshLambertMaterial({ color: 0x25476e });
@@ -469,6 +492,7 @@ export class LumberjackRig {
   public dispose() {
     this.disposeGroup(this.root);
     this.flannelTex.dispose();
+    this.skinTex?.dispose();
   }
 }
 

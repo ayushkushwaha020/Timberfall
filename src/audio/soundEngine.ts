@@ -2,6 +2,8 @@ class SoundEngine {
   private ctx: AudioContext | null = null;
   private muted = false;
   private lastChopAt = 0;
+  private ambientGain: GainNode | null = null;
+  private ambientNoise: AudioBufferSourceNode | null = null;
 
   private ensureContext(): AudioContext | null {
     if (this.muted) return null;
@@ -16,7 +18,44 @@ class SoundEngine {
     if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
+    if (this.ctx && !this.ambientNoise) {
+      this.startAmbientLoop(this.ctx);
+    }
     return this.ctx;
+  }
+
+  private startAmbientLoop(ctx: AudioContext) {
+    try {
+      const dur = 2.5;
+      const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      let last = 0;
+      for (let i = 0; i < data.length; i++) {
+        const w = Math.random() * 2 - 1;
+        last = (last + 0.03 * w) / 1.03;
+        data[i] = last * 2.2;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 360;
+
+      const gain = ctx.createGain();
+      gain.gain.value = this.muted ? 0 : 0.022;
+
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      src.start();
+
+      this.ambientNoise = src;
+      this.ambientGain = gain;
+    } catch {
+      // Ignore Web Audio ambient restrictions
+    }
   }
 
   public unlock() {
@@ -25,6 +64,9 @@ class SoundEngine {
 
   public setMuted(muted: boolean) {
     this.muted = muted;
+    if (this.ambientGain && this.ctx) {
+      this.ambientGain.gain.setTargetAtTime(muted ? 0 : 0.022, this.ctx.currentTime, 0.08);
+    }
     if (!muted) this.unlock();
   }
 
@@ -200,6 +242,29 @@ class SoundEngine {
     gain.connect(ctx.destination);
     osc.start(now);
     osc.stop(now + 0.37);
+    osc.onended = () => {
+      osc.disconnect();
+      gain.disconnect();
+    };
+  }
+
+  public playComboChime(feverMult: number) {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const pentatonic = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
+    const step = Math.min(pentatonic.length - 1, Math.max(0, Math.round((feverMult - 1) * 2.5)));
+    const freq = pentatonic[step];
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime(0.055, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.23);
     osc.onended = () => {
       osc.disconnect();
       gain.disconnect();

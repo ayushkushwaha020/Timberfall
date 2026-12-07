@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { soundEngine } from '../audio/soundEngine';
+import { publishRiftTelemetry } from './riftTelemetry';
 import {
   BEAVER_CREW_COST,
   CHARACTERS,
@@ -185,7 +186,9 @@ export class TimberfallScene {
   private needleTex!: THREE.CanvasTexture;
   private grassTex!: THREE.CanvasTexture;
   private skyMesh!: THREE.Mesh;
+  private skyMat!: THREE.ShaderMaterial;
   private sunLight!: THREE.DirectionalLight;
+  private bestRunSec: number | null = null;
 
   // Shared tree assets + 3-zone render window
   private trunkGeo!: THREE.BufferGeometry;
@@ -818,7 +821,10 @@ export class TimberfallScene {
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
-      uniforms: { sunDir: { value: sunDir } },
+      uniforms: {
+        sunDir: { value: sunDir },
+        uCycle: { value: 0 },
+      },
       vertexShader: `
         varying vec3 vDir;
         void main() {
@@ -828,19 +834,26 @@ export class TimberfallScene {
       `,
       fragmentShader: `
         uniform vec3 sunDir;
+        uniform float uCycle;
         varying vec3 vDir;
         void main() {
           float h = clamp(vDir.y, 0.0, 1.0);
-          vec3 horizon = vec3(0.76, 0.90, 0.98);
-          vec3 zenith = vec3(0.14, 0.44, 0.78);
+          vec3 dayHorizon = vec3(0.76, 0.90, 0.98);
+          vec3 dayZenith = vec3(0.14, 0.44, 0.78);
+          vec3 goldHorizon = vec3(0.98, 0.76, 0.50);
+          vec3 goldZenith = vec3(0.28, 0.34, 0.62);
+          vec3 horizon = mix(dayHorizon, goldHorizon, uCycle);
+          vec3 zenith = mix(dayZenith, goldZenith, uCycle);
           vec3 col = mix(horizon, zenith, smoothstep(0.0, 0.72, h));
           float sun = max(dot(normalize(vDir), sunDir), 0.0);
-          col += vec3(1.0, 0.9, 0.68) * pow(sun, 9.0) * 0.48;
+          vec3 haloCol = mix(vec3(1.0, 0.9, 0.68), vec3(1.0, 0.68, 0.38), uCycle);
+          col += haloCol * pow(sun, 9.0) * (0.48 + 0.16 * uCycle);
           col += vec3(1.0, 0.98, 0.90) * smoothstep(0.996, 0.9992, sun) * 1.6;
           gl_FragColor = vec4(col, 1.0);
         }
       `,
     });
+    this.skyMat = skyMat;
     this.skyMesh = new THREE.Mesh(skyGeo, skyMat);
     this.scene.add(this.skyMesh);
 
@@ -1311,12 +1324,15 @@ export class TimberfallScene {
         if (data && slot) this.updateAllTreesForZone(data, slot);
         this.clearedPctCache = 100;
         this.allZonesCleared = true;
+        const runSec = Math.round(this.sessionPlaySeconds);
+        if (this.bestRunSec === null || runSec < this.bestRunSec) this.bestRunSec = runSec;
         soundEngine.playRelic();
         this.onToast({
           title: 'All 15 Timber Ridges Cleared!',
           subtitle: 'You are the undisputed Legend of Pine Valley!',
           tone: 'emerald',
         });
+        this.syncRiftTelemetry();
         this.saveGame();
         this.emitStats();
       }
@@ -1350,6 +1366,7 @@ export class TimberfallScene {
         subtitle: 'Trail markers expanded into deeper old-growth timber.',
         tone: 'emerald',
       });
+      this.syncRiftTelemetry();
       this.saveGame();
       this.emitStats();
       return;
@@ -1685,6 +1702,8 @@ export class TimberfallScene {
     this.advanceContract('deliver', count);
     this.grantXp(count * 4.5);
     soundEngine.playSawmillCash();
+    this.spawnTrailParticles(this.playerPos.x, 0.9, this.playerPos.z, SAWMILL_POS.x, SAWMILL_POS.z, 0xfde047, 7);
+    this.syncRiftTelemetry();
     this.onToast({
       title: `Milled ${count} Log${count === 1 ? '' : 's'}!`,
       subtitle: `+$${earned.toFixed(2)} timber payout`,
@@ -2272,6 +2291,7 @@ export class TimberfallScene {
   private boostFever(delta: number) {
     this.feverTimer = 10.0;
     this.feverMult = Math.min(3.0, Math.round((this.feverMult + delta) * 100) / 100);
+    soundEngine.playComboChime(this.feverMult);
   }
 
   private rollNewContract() {
@@ -2673,7 +2693,8 @@ export class TimberfallScene {
         this.grantXp(4.5);
         soundEngine.playSawmillCash();
         this.spawnParticles(SAWMILL_POS.x, SAWMILL_POS.z - 1.5, 4, 0xfde047);
-        this.spawnParticles(SAWMILL_POS.x + 1.4, SAWMILL_POS.z, 2, 0xd97706);
+        this.spawnTrailParticles(l.x, 0.25, l.z, SAWMILL_POS.x, SAWMILL_POS.z, 0x34d399, 5);
+        this.syncRiftTelemetry();
         this.checkZoneCompletion();
         continue;
       }
@@ -2684,6 +2705,7 @@ export class TimberfallScene {
           l.active = false;
           this.carriedLogs += 1;
           soundEngine.playChopTick(false);
+          this.spawnTrailParticles(l.x, l.y + 0.2, l.z, this.playerPos.x, this.playerPos.z, 0xfbbf24, 4);
           continue;
         }
       }
@@ -2777,6 +2799,10 @@ export class TimberfallScene {
       0.4 + Math.sin(elapsed * 3) * 0.18;
 
     this.riverTex.offset.y = -(elapsed * 0.85) % 1;
+    if (this.skyMat) {
+      const cyc = 0.5 - 0.5 * Math.cos(((elapsed % 300) / 300) * Math.PI * 2);
+      this.skyMat.uniforms.uCycle.value = cyc;
+    }
 
     this.envProps.millBoard.update(
       this.totalLogsDelivered,
@@ -2784,6 +2810,55 @@ export class TimberfallScene {
       this.clearedPctCache,
       this.bestDominoChain,
     );
+  }
+
+  private spawnTrailParticles(
+    sx: number,
+    sy: number,
+    sz: number,
+    tx: number,
+    tz: number,
+    colorHex: number,
+    count = 4,
+  ) {
+    const dx = tx - sx;
+    const dz = tz - sz;
+    for (let i = 0; i < count; i++) {
+      const slot =
+        this.particleCount < this.MAX_PARTICLES
+          ? this.particleCount++
+          : Math.floor(Math.random() * this.MAX_PARTICLES);
+      const p = this.particles[slot];
+      const maxLife = 0.34 + i * 0.04;
+      p.x = sx + (Math.random() - 0.5) * 0.3;
+      p.y = sy + 0.15 + Math.random() * 0.25;
+      p.z = sz + (Math.random() - 0.5) * 0.3;
+      p.vx = dx / maxLife + (Math.random() - 0.5) * 0.6;
+      p.vy = 2.6 + Math.random() * 0.8;
+      p.vz = dz / maxLife + (Math.random() - 0.5) * 0.6;
+      p.life = 0;
+      p.maxLife = maxLife;
+      p.colorHex = colorHex;
+    }
+  }
+
+  private syncRiftTelemetry() {
+    const badges: string[] = [];
+    if (this.totalLogsDelivered >= 1) badges.push('First Timber');
+    if (this.hasBeaverCrew) badges.push('Beaver Crew');
+    if (this.feverMult >= 2.0) badges.push('Fever x2');
+    if (this.currentZone >= 5) badges.push('Ridge 5+');
+    if (this.allZonesCleared) badges.push('Valley Legend');
+    publishRiftTelemetry({
+      gameId: 'timberfall',
+      title: 'Timberfall',
+      scoreLabel: 'Logs Milled',
+      scoreValue: this.totalLogsDelivered,
+      bestMilestone: this.currentZone,
+      bestRunSec: this.bestRunSec,
+      badges,
+      updatedAt: new Date().toISOString(),
+    });
   }
 
   private spawnParticles(wx: number, wz: number, count: number, colorHex: number) {
