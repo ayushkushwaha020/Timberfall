@@ -835,8 +835,8 @@ export class TimberfallScene {
           vec3 zenith = vec3(0.14, 0.44, 0.78);
           vec3 col = mix(horizon, zenith, smoothstep(0.0, 0.72, h));
           float sun = max(dot(normalize(vDir), sunDir), 0.0);
-          col += vec3(1.0, 0.92, 0.74) * pow(sun, 42.0) * 0.6;
-          col += vec3(1.0, 0.97, 0.88) * smoothstep(0.9965, 0.999, sun) * 1.4;
+          col += vec3(1.0, 0.9, 0.68) * pow(sun, 9.0) * 0.48;
+          col += vec3(1.0, 0.98, 0.90) * smoothstep(0.996, 0.9992, sun) * 1.6;
           gl_FragColor = vec4(col, 1.0);
         }
       `,
@@ -844,9 +844,9 @@ export class TimberfallScene {
     this.skyMesh = new THREE.Mesh(skyGeo, skyMat);
     this.scene.add(this.skyMesh);
 
-    this.scene.add(new THREE.HemisphereLight(0xe0f2fe, 0x14532d, 1.15));
+    this.scene.add(new THREE.HemisphereLight(0xf0f9ff, 0x166534, 1.35));
 
-    const coolFill = new THREE.DirectionalLight(0x93c5fd, 0.42);
+    const coolFill = new THREE.DirectionalLight(0x93c5fd, 0.62);
     coolFill.position.set(-35, 18, -28);
     this.scene.add(coolFill);
 
