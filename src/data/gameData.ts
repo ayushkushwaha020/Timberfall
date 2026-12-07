@@ -543,6 +543,10 @@ export function xpNeededForLevel(level: number): number {
   return Math.round(40 * Math.pow(1.36, safe - 1));
 }
 
-export function getUpgradeCost(def: { baseCost: number; costScale: number }, currentLevel: number): number {
-  return Math.round(def.baseCost * Math.pow(def.costScale, currentLevel));
+export function getUpgradeCost(
+  def: { baseCost: number; costScale: number },
+  currentLevel: number,
+  fleetScale = 1,
+): number {
+  return Math.round(def.baseCost * Math.pow(def.costScale, currentLevel) * fleetScale);
 }

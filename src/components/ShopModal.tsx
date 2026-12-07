@@ -27,7 +27,7 @@ interface ShopModalProps {
   onBuyUpgrade: (id: UpgradeId) => void;
   onBuySawmillUpgrade: (id: SawmillUpgradeId) => void;
   onBuyBeaverCrew: () => void;
-  onBuyCrewUpgrade: (id: CrewUpgradeId) => void;
+  onBuyCrewUpgrade: (id: CrewUpgradeId, unitIndex?: number) => void;
 }
 
 export const ShopModal: React.FC<ShopModalProps> = ({
@@ -253,81 +253,135 @@ export const ShopModal: React.FC<ShopModalProps> = ({
             <div>
               <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-cyan-400">
                 <Bot className="h-4 w-4" />
-                Beaver Log-Driving Crew
+                Beaver Log-Driving Crew ({stats.beaverFleet.length} Unlocked)
               </div>
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between gap-3 rounded-xl border border-cyan-500/40 bg-cyan-950/20 p-3.5">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold text-stone-100">Beaver Timber Crew</span>
-                      {stats.hasBeaverCrew && (
-                        <span className="rounded bg-cyan-500/20 px-2 py-0.5 text-[11px] text-cyan-300">
-                          Active ({stats.crewCycles} cycles)
-                        </span>
-                      )}
-                    </div>
-                    <p className="mt-0.5 text-xs text-stone-300">
-                      Shuttles logs from your sling to the Sawmill and pays a Dam Bonus every 2
-                      deliveries.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={onBuyBeaverCrew}
-                    disabled={stats.hasBeaverCrew || stats.cash < BEAVER_CREW_COST}
-                    className={`min-h-[44px] shrink-0 rounded-lg px-3.5 py-2 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
-                      stats.hasBeaverCrew
-                        ? 'border border-cyan-400/40 bg-cyan-500/20 text-cyan-300 cursor-default'
-                        : stats.cash >= BEAVER_CREW_COST
-                          ? 'bg-emerald-500 text-stone-950 hover:bg-emerald-400'
-                          : 'bg-stone-800 text-stone-500 cursor-not-allowed'
-                    }`}
-                  >
-                    {stats.hasBeaverCrew ? 'HIRED' : `$${BEAVER_CREW_COST}`}
-                  </button>
-                </div>
+              <div className="space-y-3">
+                {stats.beaverFleet.map((unit, unitIdx) => {
+                  const fleetScale = Math.pow(2, unitIdx);
+                  const totalLvl =
+                    (unit.crewSpeed || 0) + (unit.crewStrength || 0) + (unit.crewBonus || 0);
+                  const needsInitialUpgrade = unitIdx > 0 && totalLvl === 0;
+                  const allMaxed = CREW_UPGRADES.every(
+                    (up) => (unit[up.id] || 0) >= up.maxLevel,
+                  );
 
-                {CREW_UPGRADES.map((up) => {
-                  const lvl = stats.crewUpgrades[up.id] || 0;
-                  const isMax = lvl >= up.maxLevel;
-                  const cost = getUpgradeCost(up, lvl);
-                  const canAfford = stats.hasBeaverCrew && stats.cash >= cost && !isMax;
                   return (
                     <div
-                      key={up.id}
-                      className={`flex items-center justify-between gap-3 rounded-xl border border-stone-800 bg-stone-900/60 p-3.5 ${
-                        !stats.hasBeaverCrew ? 'opacity-55' : ''
-                      }`}
+                      key={unitIdx}
+                      className="space-y-2 rounded-xl border border-cyan-500/35 bg-cyan-950/15 p-3"
                     >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="font-semibold text-stone-100">{up.name}</span>
-                          <span className="rounded bg-stone-800 px-2 py-0.5 text-[11px] text-cyan-300">
-                            Lv {lvl}/{up.maxLevel}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-stone-100">
+                            Timber Beaver #{unitIdx + 1}
                           </span>
+                          <span className="rounded bg-cyan-500/20 px-2 py-0.5 text-[11px] text-cyan-300">
+                            {unitIdx === 0
+                              ? `1x Upgrades (${stats.crewCycles} cycles)`
+                              : `${fleetScale}x Upgrade Cost`}
+                          </span>
+                          {needsInitialUpgrade && (
+                            <span className="rounded border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-200">
+                              Upgrade to Lv 1 to Launch
+                            </span>
+                          )}
                         </div>
-                        <p className="mt-0.5 text-xs text-stone-400">{up.description}</p>
-                        <div className="mt-1 text-[11px] text-cyan-300">
-                          Current: <span className="font-semibold">{up.unitLabel(lvl)}</span>
-                        </div>
+                        {allMaxed && (
+                          <span className="rounded border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-[11px] font-bold text-amber-300">
+                            MAXED
+                          </span>
+                        )}
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => onBuyCrewUpgrade(up.id)}
-                        disabled={!canAfford}
-                        className={`min-h-[44px] shrink-0 rounded-lg px-3.5 py-2 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
-                          isMax
-                            ? 'border border-amber-500/30 bg-stone-800 text-amber-400 cursor-default'
-                            : canAfford
-                              ? 'bg-cyan-500 text-stone-950 hover:bg-cyan-400'
-                              : 'bg-stone-800 text-stone-500 cursor-not-allowed'
-                        }`}
-                      >
-                        {isMax ? 'MAXED' : !stats.hasBeaverCrew ? 'Locked' : `$${cost.toLocaleString()}`}
-                      </button>
+
+                      {CREW_UPGRADES.map((up) => {
+                        const lvl = unit[up.id] || 0;
+                        const isMax = lvl >= up.maxLevel;
+                        const cost = getUpgradeCost(up, lvl, fleetScale);
+                        const canAfford = stats.cash >= cost && !isMax;
+                        return (
+                          <div
+                            key={up.id}
+                            className="flex items-center justify-between gap-3 rounded-lg border border-stone-800 bg-stone-900/70 p-2.5"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span className="text-sm font-semibold text-stone-100">{up.name}</span>
+                                <span className="rounded bg-stone-800 px-2 py-0.5 text-[11px] text-cyan-300">
+                                  Lv {lvl}/{up.maxLevel}
+                                </span>
+                              </div>
+                              <div className="mt-1 text-[11px] text-cyan-300">
+                                Current: <span className="font-semibold">{up.unitLabel(lvl)}</span>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => onBuyCrewUpgrade(up.id, unitIdx)}
+                              disabled={!canAfford}
+                              className={`min-h-[40px] shrink-0 rounded-lg px-3 py-1.5 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                                isMax
+                                  ? 'border border-amber-500/30 bg-stone-800 text-amber-400 cursor-default'
+                                  : canAfford
+                                    ? 'bg-cyan-500 text-stone-950 hover:bg-cyan-400'
+                                    : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                              }`}
+                            >
+                              {isMax ? 'MAXED' : `$${cost.toLocaleString()}`}
+                            </button>
+                          </div>
+                        );
+                      })}
                     </div>
                   );
                 })}
+
+                {(() => {
+                  const nextIdx = stats.beaverFleet.length;
+                  const prevUnit = nextIdx > 0 ? stats.beaverFleet[nextIdx - 1] : null;
+                  const prevMaxed =
+                    !prevUnit ||
+                    CREW_UPGRADES.every((up) => (prevUnit[up.id] || 0) >= up.maxLevel);
+                  const isFirst = nextIdx === 0;
+                  const nextCost = isFirst ? BEAVER_CREW_COST : 0;
+                  const canUnlock = prevMaxed && stats.cash >= nextCost;
+
+                  return (
+                    <div className="flex items-center justify-between gap-3 rounded-xl border border-cyan-500/40 bg-cyan-950/20 p-3.5">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold text-stone-100">
+                            {isFirst
+                              ? 'Timber Beaver #1'
+                              : `Unlock Beaver #${nextIdx + 1} (${Math.pow(2, nextIdx)}x Upgrades)`}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-xs text-stone-300">
+                          {isFirst
+                            ? 'Collects every felled log across the valley and hauls it to the Sawmill; unlocks unlimited beavers.'
+                            : prevMaxed
+                              ? 'Free beaver slot unlocked! Buy an initial upgrade (at double price) to deploy it.'
+                              : `Max out all upgrades on Beaver #${nextIdx} to unlock Beaver #${nextIdx + 1}.`}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={onBuyBeaverCrew}
+                        disabled={!canUnlock}
+                        className={`min-h-[44px] shrink-0 rounded-lg px-3.5 py-2 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                          canUnlock
+                            ? 'bg-emerald-500 text-stone-950 hover:bg-emerald-400'
+                            : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                        }`}
+                      >
+                        {!prevMaxed
+                          ? 'Locked (Max Prev)'
+                          : nextCost === 0
+                            ? 'UNLOCK FREE'
+                            : `$${nextCost}`}
+                      </button>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
 

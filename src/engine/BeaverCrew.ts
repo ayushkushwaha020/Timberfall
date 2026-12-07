@@ -157,9 +157,16 @@ export class BeaverCrew {
         this.carriedInCycle += picked;
         this.state = 'to_mill';
       } else {
-        this.tripsInCycle = 0;
-        this.carriedInCycle = 0;
-        this.state = 'idle';
+        const retryLog = opts.findNearestFallenLog(this.pos.x, this.pos.z);
+        if (retryLog) {
+          this.targetLogX = retryLog.x;
+          this.targetLogZ = retryLog.z;
+          this.fallenLogTarget.set(retryLog.x, 0, retryLog.z);
+        } else {
+          this.tripsInCycle = 0;
+          this.carriedInCycle = 0;
+          this.state = 'idle';
+        }
       }
     } else if (this.state === 'to_mill') {
       const delivered = this.carryLogs;

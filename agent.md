@@ -14,7 +14,7 @@
 ---
 
 ## 2. Commit History & Count
-- **Total Commits:** `8`
+- **Total Commits:** `9`
 - **Recorded History:**
   1. `d9a3e50` | `2026-02-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: initialize Timberfall 3D lumberjack & river log-driving game` (`31` files, `10,388` insertions)
   2. `d08def2` | `2026-12-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `docs: record GitHub origin remote in agent.md`
@@ -22,8 +22,9 @@
   4. `0ebbb4e` | `2026-12-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: voxel overhaul, towering pines, skill-based domino 1/2/3, manual log toss, and fall stun hazard`
   5. `5732206` | `2026-12-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: add grizzly hazard, river logjams, rare trees, sawmill yard upgrades, contracts, fever & target HUD`
   6. `fa3c5f9` | `2026-12-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: add 4 switchable lumberjack characters, crisp plaid customization & fill lighting`
-  7. `fa3c5f9..HEAD~1` | `2026-12-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `style: upgrade desktop sun shadow map resolution to 2048px`
-  8. `HEAD` (`feat: add pixel skin shading, contact AO, sky cycle, ambient chimes & RIFT telemetry`) | `2026-12-07` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Added `16x16` pixel-shaded skin textures (`createSkinPixelTexture`), soft AO contact shadow disc, smooth 5-minute Day-to-Golden-Hour sky shader cycle (`uCycle`), magnetic log-pickup trail particles, ambient wind/river audio + Fever pentatonic chimes, and cross-game RIFT telemetry (`riftTelemetry.ts`).
+  7. `fa3c5f9..HEAD~2` | `2026-12-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `style: upgrade desktop sun shadow map resolution to 2048px`
+  8. `1fc247b` | `2026-12-07` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: add pixel skin shading, contact AO, sky cycle, ambient chimes & RIFT telemetry`
+  9. `HEAD` (`feat: fix beaver fallen-log pickup across whole valley + unlimited sequential beavers`) | `2026-12-07` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Removed the sawmill-z cutoff that prevented beavers from picking up earlier southern bank logs, added retry targeting in `BeaverCrew`, and added unlimited sequential Beaver unlocks (`2x` per-unit upgrade scaling once previous beaver is maxed).
 
 ---
 

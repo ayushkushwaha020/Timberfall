@@ -160,6 +160,7 @@ export interface GameStatsSnapshot {
   sawmillUpgrades: Record<SawmillUpgradeId, number>;
   hasBeaverCrew: boolean;
   crewUpgrades: Record<CrewUpgradeId, number>;
+  beaverFleet: Record<CrewUpgradeId, number>[];
   crewStateLabel: string;
   crewCycles: number;
   skills: Record<string, number>;

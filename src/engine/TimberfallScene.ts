@@ -71,6 +71,7 @@ interface SaveState {
   sawmillUpgrades?: Record<SawmillUpgradeId, number>;
   hasBeaverCrew: boolean;
   crewUpgrades: Record<CrewUpgradeId, number>;
+  beaverFleet?: Record<CrewUpgradeId, number>[];
   crewCycles: number;
   crewState: CrewState;
   crewCarryLogs: number;
@@ -285,6 +286,8 @@ export class TimberfallScene {
     crewStrength: 0,
     crewBonus: 0,
   };
+  private beaverFleet: Record<CrewUpgradeId, number>[] = [];
+  private extraBeavers: BeaverCrew[] = [];
   private skills: Record<string, number> = {};
   private foundRelicIds = new Set<string>();
 
@@ -336,12 +339,12 @@ export class TimberfallScene {
       let bestD = Infinity;
       for (let i = 0; i < this.logs.length; i++) {
         const l = this.logs[i];
+        const inRiverChute = Math.abs(l.x) < RIVER_HALF_WIDTH - 0.35;
         if (
           !l.active ||
           !l.fromFallenTree ||
-          Math.abs(l.x) <= RIVER_HALF_WIDTH ||
-          l.y > 0.45 ||
-          l.z >= SAWMILL_POS.z - 2.5
+          inRiverChute ||
+          l.y > 0.65
         ) {
           continue;
         }
@@ -357,16 +360,16 @@ export class TimberfallScene {
       let picked = 0;
       for (let i = 0; i < this.logs.length && picked < req; i++) {
         const l = this.logs[i];
+        const inRiverChute = Math.abs(l.x) < RIVER_HALF_WIDTH - 0.35;
         if (
           !l.active ||
           !l.fromFallenTree ||
-          Math.abs(l.x) <= RIVER_HALF_WIDTH ||
-          l.y > 0.45 ||
-          l.z >= SAWMILL_POS.z - 2.5
+          inRiverChute ||
+          l.y > 0.65
         ) {
           continue;
         }
-        if (Math.hypot(l.x - tx, l.z - tz) <= 4.2) {
+        if (Math.hypot(l.x - tx, l.z - tz) <= 5.5) {
           l.active = false;
           picked++;
         }
@@ -440,6 +443,16 @@ export class TimberfallScene {
       if (saved.sawmillUpgrades) this.sawmillUpgrades = saved.sawmillUpgrades;
       this.hasBeaverCrew = saved.hasBeaverCrew;
       this.crewUpgrades = saved.crewUpgrades;
+      this.beaverFleet =
+        saved.beaverFleet && saved.beaverFleet.length > 0
+          ? saved.beaverFleet
+          : saved.hasBeaverCrew
+            ? [{ ...saved.crewUpgrades }]
+            : [];
+      if (this.beaverFleet.length > 0) {
+        this.hasBeaverCrew = true;
+        this.crewUpgrades = { ...this.beaverFleet[0] };
+      }
       this.crew.restoreState(
         saved.crewState,
         saved.crewCarryLogs,
@@ -498,6 +511,7 @@ export class TimberfallScene {
     this.playerRig.root.position.copy(this.playerPos);
     this.scene.add(this.playerRig.root);
     this.scene.add(this.crew.root);
+    this.syncExtraBeavers();
     this.scene.add(this.bear.root);
     this.scene.add(this.logjamGroup);
     this.scene.add(this.boundaryGroup);
@@ -601,6 +615,25 @@ export class TimberfallScene {
         }
       }
 
+      const beaverFleet: Record<CrewUpgradeId, number>[] = [];
+      if (Array.isArray(p.beaverFleet)) {
+        for (const item of p.beaverFleet) {
+          if (!item || typeof item !== 'object') continue;
+          const rawItem = item as Record<string, unknown>;
+          const u: Record<CrewUpgradeId, number> = {
+            crewSpeed: 0,
+            crewStrength: 0,
+            crewBonus: 0,
+          };
+          for (const id of Object.keys(u) as CrewUpgradeId[]) {
+            u[id] = Math.floor(
+              this.sanitizeFinite(rawItem[id], 0, 0, CREW_UPGRADE_MAP[id].maxLevel),
+            );
+          }
+          beaverFleet.push(u);
+        }
+      }
+
       const skills: Record<string, number> = {};
       if (p.skills && typeof p.skills === 'object') {
         const rawS = p.skills as Record<string, unknown>;
@@ -647,8 +680,9 @@ export class TimberfallScene {
         unlockedTools: Array.from(unlockedSet),
         upgrades,
         sawmillUpgrades,
-        hasBeaverCrew: Boolean(p.hasBeaverCrew),
-        crewUpgrades,
+        hasBeaverCrew: Boolean(p.hasBeaverCrew) || beaverFleet.length > 0,
+        crewUpgrades: beaverFleet[0] ?? crewUpgrades,
+        beaverFleet,
         crewCycles: Math.floor(this.sanitizeFinite(p.crewCycles, 0)),
         crewState,
         crewCarryLogs: Math.floor(this.sanitizeFinite(p.crewCarryLogs, 0)),
@@ -697,6 +731,7 @@ export class TimberfallScene {
         sawmillUpgrades: { ...this.sawmillUpgrades },
         hasBeaverCrew: this.hasBeaverCrew,
         crewUpgrades: { ...this.crewUpgrades },
+        beaverFleet: this.beaverFleet.map((u) => ({ ...u })),
         crewCycles: this.crew.cyclesCompleted,
         crewState: this.crew.state,
         crewCarryLogs: this.crew.carryLogs,
@@ -747,6 +782,8 @@ export class TimberfallScene {
     this.envProps?.updateYardTier(0, 0, 0);
     this.hasBeaverCrew = false;
     this.crewUpgrades = { crewSpeed: 0, crewStrength: 0, crewBonus: 0 };
+    this.beaverFleet = [];
+    this.syncExtraBeavers();
     this.crew.reset();
     this.bear.reset(getZoneBounds(1).outerRadius);
     this.clearAllLogjams();
@@ -1600,14 +1637,61 @@ export class TimberfallScene {
     this.emitStats();
   }
 
+  private isBeaverUnitMaxed(u: Record<CrewUpgradeId, number>): boolean {
+    for (const id of Object.keys(CREW_UPGRADE_MAP) as CrewUpgradeId[]) {
+      if ((u[id] || 0) < CREW_UPGRADE_MAP[id].maxLevel) return false;
+    }
+    return true;
+  }
+
+  private isBeaverUnitActive(unitIdx: number): boolean {
+    const unit = this.beaverFleet[unitIdx];
+    if (!unit) return false;
+    if (unitIdx === 0) return true;
+    return (unit.crewSpeed || 0) + (unit.crewStrength || 0) + (unit.crewBonus || 0) >= 1;
+  }
+
+  private syncExtraBeavers() {
+    const desiredExtra = Math.min(11, Math.max(0, this.beaverFleet.length - 1));
+    while (this.extraBeavers.length < desiredExtra) {
+      const b = new BeaverCrew();
+      if (this.scene) this.scene.add(b.root);
+      this.extraBeavers.push(b);
+    }
+    while (this.extraBeavers.length > desiredExtra) {
+      const popped = this.extraBeavers.pop();
+      if (popped) {
+        this.scene?.remove(popped.root);
+        popped.dispose();
+      }
+    }
+  }
+
   public buyBeaverCrew() {
-    if (this.hasBeaverCrew || this.cash < BEAVER_CREW_COST) return;
-    this.cash -= BEAVER_CREW_COST;
+    const count = this.beaverFleet.length;
+    if (count > 0 && !this.isBeaverUnitMaxed(this.beaverFleet[count - 1])) return;
+    const cost = count === 0 ? BEAVER_CREW_COST : 0;
+    if (this.cash < cost) return;
+    this.cash -= cost;
+    const fresh: Record<CrewUpgradeId, number> = {
+      crewSpeed: 0,
+      crewStrength: 0,
+      crewBonus: 0,
+    };
+    this.beaverFleet.push(fresh);
     this.hasBeaverCrew = true;
+    this.crewUpgrades = { ...this.beaverFleet[0] };
+    this.syncExtraBeavers();
     soundEngine.playRelic();
     this.onToast({
-      title: 'Beaver Log-Driving Crew Hired!',
-      subtitle: 'Shuttles felled logs from your sling straight to the Sawmill.',
+      title:
+        count === 0
+          ? 'Beaver #1 Hired!'
+          : `Beaver #${this.beaverFleet.length} Slot Unlocked!`,
+      subtitle:
+        count === 0
+          ? 'Collects felled logs across the valley and hauls them to the Sawmill.'
+          : `Buy its initial upgrade (${Math.pow(2, count)}x price) to send it into the woods.`,
       tone: 'cyan',
     });
     this.saveGame();
@@ -1637,15 +1721,21 @@ export class TimberfallScene {
     this.emitStats();
   }
 
-  public buyCrewUpgrade(id: CrewUpgradeId) {
-    if (!this.hasBeaverCrew) return;
+  public buyCrewUpgrade(
+    id: CrewUpgradeId,
+    unitIndex = Math.max(0, this.beaverFleet.length - 1),
+  ) {
+    if (this.beaverFleet.length === 0) return;
+    const idx = Math.max(0, Math.min(this.beaverFleet.length - 1, unitIndex));
+    const unit = this.beaverFleet[idx];
     const def = CREW_UPGRADE_MAP[id];
-    if (!def) return;
-    const cur = this.crewUpgrades[id] || 0;
-    const cost = getUpgradeCost(def, cur);
+    if (!def || !unit) return;
+    const cur = unit[id] || 0;
+    const cost = getUpgradeCost(def, cur, Math.pow(2, idx));
     if (cur >= def.maxLevel || this.cash < cost) return;
     this.cash -= cost;
-    this.crewUpgrades[id] = cur + 1;
+    unit[id] = cur + 1;
+    this.crewUpgrades = { ...this.beaverFleet[0] };
     soundEngine.playUpgrade();
     this.saveGame();
     this.emitStats();
@@ -2003,6 +2093,8 @@ export class TimberfallScene {
     this.relicMeshes.clear();
     this.playerRig.dispose();
     this.crew.dispose();
+    for (const b of this.extraBeavers) b.dispose();
+    this.extraBeavers.length = 0;
     this.bear.dispose();
     this.clearAllLogjams();
     if (this.targetLockRing) {
@@ -2724,11 +2816,28 @@ export class TimberfallScene {
   }
 
   private updateCrew(dt: number, elapsed: number) {
+    const primary = this.beaverFleet[0] ?? this.crewUpgrades;
+    const overflowBoost = 1 + Math.max(0, this.beaverFleet.length - 12) * 0.25;
     const opts = this._crewOpts;
-    opts.enabled = this.hasBeaverCrew;
-    opts.speed = 6.5 * (1 + (this.crewUpgrades.crewSpeed || 0) * 0.25);
-    opts.perTripLogs = 1 + (this.crewUpgrades.crewStrength || 0);
+    opts.enabled = this.hasBeaverCrew && this.isBeaverUnitActive(0);
+    opts.speed = 6.5 * (1 + (primary.crewSpeed || 0) * 0.25) * overflowBoost;
+    opts.perTripLogs = Math.round((1 + (primary.crewStrength || 0)) * overflowBoost);
     this.crew.update(dt, elapsed, opts);
+
+    for (let i = 0; i < this.extraBeavers.length; i++) {
+      const unitIdx = i + 1;
+      const unit = this.beaverFleet[unitIdx];
+      if (!unit) continue;
+      this.extraBeavers[i].update(dt, elapsed, {
+        enabled: this.isBeaverUnitActive(unitIdx),
+        speed: 6.5 * (1 + (unit.crewSpeed || 0) * 0.25),
+        perTripLogs: 1 + (unit.crewStrength || 0),
+        findNearestFallenLog: opts.findNearestFallenLog,
+        onPickupFallenLog: opts.onPickupFallenLog,
+        onDeliverToMill: opts.onDeliverToMill,
+        onCycleBonus: opts.onCycleBonus,
+      });
+    }
   }
 
   private updateRelics(dt: number, elapsed: number) {
@@ -2969,6 +3078,7 @@ export class TimberfallScene {
       sawmillUpgrades: { ...this.sawmillUpgrades },
       hasBeaverCrew: this.hasBeaverCrew,
       crewUpgrades: { ...this.crewUpgrades },
+      beaverFleet: this.beaverFleet.map((u) => ({ ...u })),
       crewStateLabel: this.crew.getStateLabel(),
       crewCycles: this.crew.cyclesCompleted,
       skills: { ...this.skills },

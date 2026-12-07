@@ -49,6 +49,7 @@ const INITIAL_STATS: GameStatsSnapshot = {
   sawmillUpgrades: { sorterChute: 0, dryingKiln: 0, millWagon: 0 },
   hasBeaverCrew: false,
   crewUpgrades: { crewSpeed: 0, crewStrength: 0, crewBonus: 0 },
+  beaverFleet: [],
   crewStateLabel: 'Standby at Sawmill',
   crewCycles: 0,
   skills: {},
@@ -339,7 +340,9 @@ export function App() {
             onBuyUpgrade={(id: UpgradeId) => sceneRef.current?.buyUpgrade(id)}
             onBuySawmillUpgrade={(id: SawmillUpgradeId) => sceneRef.current?.buySawmillUpgrade(id)}
             onBuyBeaverCrew={() => sceneRef.current?.buyBeaverCrew()}
-            onBuyCrewUpgrade={(id: CrewUpgradeId) => sceneRef.current?.buyCrewUpgrade(id)}
+            onBuyCrewUpgrade={(id: CrewUpgradeId, unitIdx?: number) =>
+              sceneRef.current?.buyCrewUpgrade(id, unitIdx)
+            }
           />
         </Suspense>
       )}
