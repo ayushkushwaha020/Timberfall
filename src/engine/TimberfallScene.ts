@@ -31,7 +31,6 @@ import {
   UpgradeId,
 } from '../types/game';
 import { BeaverCrew, CrewState } from './BeaverCrew';
-import { getDifficultyProfile } from './difficultyCurve';
 import { GrizzlyHazard } from './wildlifeHazard';
 import {
   ForestField,
@@ -226,7 +225,6 @@ export class TimberfallScene {
   private playerRig = new LumberjackRig();
   private crew = new BeaverCrew();
   private bear = new GrizzlyHazard();
-  private bearAnnounced = false;
   private povMode: PovMode = 'third';
   private playerPos = new THREE.Vector3(-8.5, 0, 6);
   private camYaw = Math.PI * 0.15;
@@ -294,7 +292,6 @@ export class TimberfallScene {
   private feverMult = 1.0;
   private feverTimer = 0;
   private sessionPlaySeconds = 0;
-  private logjamSpawnTimer = 45;
   private logjams: RiverLogjam[] = [];
   private logjamGroup = new THREE.Group();
   private targetLockRing!: THREE.Mesh;
@@ -749,7 +746,6 @@ export class TimberfallScene {
     this.crewUpgrades = { crewSpeed: 0, crewStrength: 0, crewBonus: 0 };
     this.crew.reset();
     this.bear.reset(getZoneBounds(1).outerRadius);
-    this.bearAnnounced = false;
     this.clearAllLogjams();
     this.skills = {};
     this.foundRelicIds.clear();
@@ -759,7 +755,6 @@ export class TimberfallScene {
     this.feverMult = 1.0;
     this.feverTimer = 0;
     this.sessionPlaySeconds = 0;
-    this.logjamSpawnTimer = 45;
     this.rollNewContract();
     this.coopAccum = 0;
     this.dominoCombo = 0;
@@ -2024,82 +2019,11 @@ export class TimberfallScene {
     if (active) {
       this.updateTimers(dt);
       this.updateContracts(dt);
-      this.updateLogjamSpawns(dt);
       this.updateRelics(dt, elapsed);
       this.updateChopping(dt);
       this.updateTargetLock(elapsed);
       if (this.hasBeaverCrew) this.updateCrew(dt, elapsed);
-      const diff = getDifficultyProfile(this.sessionPlaySeconds);
-      const bearActive =
-        diff.hazardsEnabled && (this.currentZone >= 2 || this.clearedPctCache >= 18);
-      if (bearActive && !this.bearAnnounced) {
-        this.bearAnnounced = true;
-        this.onToast({
-          title: 'GRIZZLY SIGHTED IN WEST WOODS!',
-          subtitle: 'Watch out or swing your axe to repel the bear for bonus cash!',
-          tone: 'rose',
-        });
-      }
-      this.bear.update(dt, elapsed, {
-        active: bearActive,
-        zoneRadius: getZoneBounds(this.currentZone).outerRadius,
-        currentZone: this.currentZone,
-        playerX: this.playerPos.x,
-        playerZ: this.playerPos.z,
-        playerChopping:
-          this.stunnedTimer <= 0 &&
-          (this.isChoppingInput || this.autoChop || this.keys.has('KeyE') || this.touchChopping),
-        playerReach: this.getEffectiveReach(),
-        playerDamagePerSec: this.getEffectiveChopPower(),
-        stunned: this.stunnedTimer > 0,
-        onWindupRoar: () => {
-          soundEngine.playTreeFall(1);
-          this.onToast({
-            title: 'GRIZZLY ROAR!',
-            subtitle: 'Swing your tool or dodge aside before it charges!',
-            tone: 'rose',
-          });
-        },
-        onRepelBear: (bx, bz) => {
-          const reward = 28 * this.currentZone;
-          this.cash += reward;
-          this.totalEarned += reward;
-          this.grantXp(18);
-          this.boostFever(0.35);
-          soundEngine.playRelic();
-          this.spawnParticles(bx, bz, 8, 0xfbbf24);
-          this.onToast({
-            title: `GRIZZLY REPELLED! +$${reward}`,
-            subtitle: 'Bear fled deeper into the valley • +18 XP & Fever boost!',
-            tone: 'emerald',
-          });
-          this.checkZoneCompletion();
-        },
-        onSwipePlayer: (pushX, pushZ) => {
-          const maxR = getZoneBounds(this.currentZone).outerRadius - 1.2;
-          this.playerPos.x += pushX * 2.6;
-          this.playerPos.z += pushZ * 2.6;
-          const pDist = Math.hypot(this.playerPos.x, this.playerPos.z);
-          if (pDist > maxR) {
-            this.playerPos.x = (this.playerPos.x / pDist) * maxR;
-            this.playerPos.z = (this.playerPos.z / pDist) * maxR;
-          }
-          if (this.carriedLogs > 0) {
-            this.carriedLogs -= 1;
-            this.dropSingleLog(this.playerPos.x - pushX, this.playerPos.z - pushZ, 1, 1.4);
-          }
-          this.stunnedTimer = Math.max(this.stunnedTimer, 1.5);
-          this.feverMult = 1.0;
-          this.feverTimer = 0;
-          soundEngine.playTreeFall(2);
-          this.spawnParticles(this.playerPos.x, this.playerPos.z, 9, 0xef4444);
-          this.onToast({
-            title: 'GRIZZLY SWIPE!',
-            subtitle: 'Stunned 1.5s, lost Fever multiplier & dropped 1 log!',
-            tone: 'rose',
-          });
-        },
-      });
+      this.bear.root.visible = false;
     } else {
       this.targetLockRing.visible = false;
     }
@@ -2439,54 +2363,6 @@ export class TimberfallScene {
     this.logjams.length = 0;
   }
 
-  private updateLogjamSpawns(dt: number) {
-    const diff = getDifficultyProfile(this.sessionPlaySeconds);
-    if (!diff.hazardsEnabled) return;
-    this.logjamSpawnTimer -= dt;
-    if (this.logjamSpawnTimer > 0) return;
-    this.logjamSpawnTimer = Math.round(38 * diff.hazardIntervalMult);
-    if (this.logjams.length >= 2) return;
-    const hasRiverLogs = this.logs.some((l) => l.active && Math.abs(l.x) <= RIVER_HALF_WIDTH);
-    if (!hasRiverLogs) return;
-
-    const candidates = this.envProps.riverRocks.filter(
-      (r) => r.z > -42 && r.z < SAWMILL_POS.z - 8 && !this.logjams.some((j) => Math.hypot(j.x - r.x, j.z - r.z) < 4),
-    );
-    if (candidates.length === 0) return;
-    const rock = candidates[Math.floor(Math.random() * candidates.length)];
-
-    const group = new THREE.Group();
-    group.position.set(rock.x, 0.25, rock.z);
-    const jamMat = new THREE.MeshLambertMaterial({ color: 0x7c3e1d });
-    for (let k = 0; k < 3; k++) {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.42, 2.3), jamMat);
-      m.position.set((k - 1) * 0.42, 0.22 + (k % 2) * 0.2, 0);
-      m.rotation.set(0.18 * (k - 1), k * 0.85, 0.12);
-      group.add(m);
-    }
-    const ringGeo = new THREE.RingGeometry(1.7, 2.0, 24);
-    ringGeo.rotateX(-Math.PI / 2);
-    const ring = new THREE.Mesh(
-      ringGeo,
-      new THREE.MeshBasicMaterial({
-        color: 0xf97316,
-        transparent: true,
-        opacity: 0.72,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      }),
-    );
-    ring.position.y = 0.05;
-    group.add(ring);
-    this.logjamGroup.add(group);
-    this.logjams.push({ x: rock.x, z: rock.z, hp: 3.6, maxHp: 3.6, mesh: group });
-    this.onToast({
-      title: 'RIVER LOGJAM DETECTED!',
-      subtitle: 'Chop the jammed boulder in the rapids to release backed-up logs!',
-      tone: 'amber',
-    });
-  }
-
   private updateChopping(dt: number) {
     if (this.stunnedTimer > 0) {
       this.isChoppingNow = false;
@@ -2506,41 +2382,6 @@ export class TimberfallScene {
     const aimZ = -Math.cos(this.playerYaw);
     const reach = this.getEffectiveReach();
     const power = this.getEffectiveChopPower() * dt;
-
-    // Allow chopping active River Logjams clear!
-    for (let j = this.logjams.length - 1; j >= 0; j--) {
-      const jam = this.logjams[j];
-      if (Math.hypot(jam.x - this.playerPos.x, jam.z - this.playerPos.z) <= reach + 1.1) {
-        this.isChoppingNow = true;
-        soundEngine.playChopTick(TOOL_MAP[this.equippedTool].isMotorized);
-        jam.hp -= power;
-        this.spawnParticles(jam.x, jam.z, 2, 0xf97316);
-        if (jam.hp <= 0) {
-          disposeObjectTree(jam.mesh);
-          this.logjamGroup.remove(jam.mesh);
-          this.logjams.splice(j, 1);
-          const reward = 32 * this.currentZone;
-          this.cash += reward;
-          this.totalEarned += reward;
-          this.grantXp(20);
-          this.boostFever(0.35);
-          for (const l of this.logs) {
-            if (l.active && Math.abs(l.x) <= RIVER_HALF_WIDTH && Math.hypot(l.x - jam.x, l.z - jam.z) < 4.5) {
-              l.vz = 9.5;
-            }
-          }
-          soundEngine.playSawmillCash();
-          this.spawnParticles(jam.x, jam.z, 8, 0xbae6fd);
-          this.onToast({
-            title: `LOGJAM CLEARED! +$${reward}`,
-            subtitle: 'River rapids surging downstream • Fever boosted!',
-            tone: 'cyan',
-          });
-          this.checkZoneCompletion();
-        }
-        return;
-      }
-    }
 
     const dominoExtra = this.skills.fell_domino || 0;
     const { damageDone, felledTrees, changedByZone, primaryHit } = this.field.chopAt(
@@ -2675,51 +2516,12 @@ export class TimberfallScene {
       return;
     }
 
-    const maxR = getZoneBounds(this.currentZone).outerRadius - 1.2;
-
     for (let i = this.fallingTrees.length - 1; i >= 0; i--) {
       const f = this.fallingTrees[i];
       // Slow 2.0-second visible fall so player can read the fall corridor and dodge!
       f.progress += dt * 0.5;
       if (f.progress >= 1.0) {
-        // Check if player got struck inside the falling trunk corridor
-        const dx = this.playerPos.x - f.x;
-        const dz = this.playerPos.z - f.z;
-        const trunkLen = 9.5 * f.scale;
-        const along = dx * f.dirX + dz * f.dirZ;
-        const perp = dx * -f.dirZ + dz * f.dirX;
-        if (along >= 0.85 && along <= trunkLen && Math.abs(perp) <= 1.25) {
-          const knockSide = perp >= 0 ? 1 : -1;
-          this.playerPos.x += -f.dirZ * knockSide * 2.2;
-          this.playerPos.z += f.dirX * knockSide * 2.2;
-          const pDist = Math.hypot(this.playerPos.x, this.playerPos.z);
-          if (pDist > maxR) {
-            this.playerPos.x = (this.playerPos.x / pDist) * maxR;
-            this.playerPos.z = (this.playerPos.z / pDist) * maxR;
-          }
-          if (this.carriedLogs > 0) {
-            this.carriedLogs -= 1;
-            this.dropSingleLog(
-              this.playerPos.x - f.dirZ * knockSide * 1.1,
-              this.playerPos.z + f.dirX * knockSide * 1.1,
-              f.valueMult,
-              1.4,
-            );
-          }
-          this.stunnedTimer = Math.max(this.stunnedTimer, 1.5);
-          this.feverMult = 1.0;
-          this.feverTimer = 0;
-          this.isChoppingNow = false;
-          soundEngine.playTreeFall(2);
-          this.spawnParticles(this.playerPos.x, this.playerPos.z, 8, 0xef4444);
-          this.onToast({
-            title: 'CRUSHED BY FALLING TIMBER!',
-            subtitle: 'Dodge the warning strip! Stunned 1.5s & dropped 1 log.',
-            tone: 'rose',
-          });
-        }
-
-        // Ground impact leaves stationary logs alongside trunk
+        // Ground impact leaves stationary logs alongside trunk (no stun penalty)
         this.spawnTimberLogs(f);
         this.fallingTrees[i] = this.fallingTrees[this.fallingTrees.length - 1];
         this.fallingTrees.pop();
@@ -2757,29 +2559,6 @@ export class TimberfallScene {
     this.fallingCrownMesh.instanceMatrix.needsUpdate = true;
     this.dangerZoneMesh.instanceMatrix.needsUpdate = true;
     if (this.dangerZoneMesh.instanceColor) this.dangerZoneMesh.instanceColor.needsUpdate = true;
-  }
-
-  private dropSingleLog(x: number, z: number, valueMult: number, pickupCooldown: number) {
-    let slot: TimberLog | null = null;
-    for (let i = 0; i < this.logs.length; i++) {
-      if (!this.logs[i].active) {
-        slot = this.logs[i];
-        break;
-      }
-    }
-    if (!slot) return;
-    slot.active = true;
-    slot.x = x;
-    slot.y = 0.35;
-    slot.z = z;
-    slot.vx = 0;
-    slot.vy = 0;
-    slot.vz = 0;
-    slot.yaw = Math.random() * Math.PI;
-    slot.valueMult = valueMult;
-    slot.dominoMult = 1;
-    slot.pickupCooldown = pickupCooldown;
-    slot.fromFallenTree = false;
   }
 
   private spawnTimberLogs(f: FallingTreeAnim) {
@@ -3097,7 +2876,7 @@ export class TimberfallScene {
       carriedLogs: this.carriedLogs,
       carryCapacity: this.getCarryCapacity(),
       riverLogsCount: riverLogs,
-      activeLogjams: this.logjams.length,
+      activeLogjams: 0,
       zoneClearedPct: this.clearedPctCache,
       currentZone: this.currentZone,
       totalZones: TOTAL_ZONES,
@@ -3126,7 +2905,7 @@ export class TimberfallScene {
       stunnedRemaining: this.stunnedTimer,
       feverMult: this.feverMult,
       feverRemaining: this.feverTimer,
-      bearNearbyDistance: this.bear.nearbyDistance,
+      bearNearbyDistance: null,
       targetTree: this.currentTargetTree ? { ...this.currentTargetTree } : null,
       activeContract: this.activeContract
         ? {

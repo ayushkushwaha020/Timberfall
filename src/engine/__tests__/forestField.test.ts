@@ -146,12 +146,18 @@ describe('ForestField, Domino Felling & BeaverCrew Math', () => {
     expect(fallenLogs).toBe(2);
   });
 
-  it('generates rare tree variants and finds nearest target cleanly', () => {
+  it('generates uniform single tree type per zone (timber then oak) and finds nearest target cleanly', () => {
     const field = new ForestField();
     const z1 = field.zones.get(1)!;
-    const kinds = new Set<number>();
-    for (let i = 0; i < z1.count; i++) kinds.add(z1.treeKind[i]);
-    expect(kinds.size).toBeGreaterThanOrEqual(2);
+    const z6 = field.zones.get(6)!;
+    const kindsZ1 = new Set<number>();
+    const kindsZ6 = new Set<number>();
+    for (let i = 0; i < z1.count; i++) kindsZ1.add(z1.treeKind[i]);
+    for (let i = 0; i < z6.count; i++) kindsZ6.add(z6.treeKind[i]);
+    expect(kindsZ1.size).toBe(1);
+    expect(kindsZ1.has(0)).toBe(true);
+    expect(kindsZ6.size).toBe(1);
+    expect(kindsZ6.has(1)).toBe(true);
     const nearest = field.findNearestTarget(1, z1.posX[0], z1.posZ[0], 1.5);
     expect(nearest).not.toBeNull();
     expect(nearest?.hp).toBeGreaterThan(0);

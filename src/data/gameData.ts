@@ -303,10 +303,10 @@ export const TREE_KIND_META: Record<
   TreeKind,
   { name: string; colorHex: number; hpMult: number; valueMult: number; logsBonus: number }
 > = {
-  0: { name: 'Scots Pine', colorHex: 0xecfdf5, hpMult: 1.0, valueMult: 1.0, logsBonus: 0 },
-  1: { name: 'Golden Pine', colorHex: 0xfacc15, hpMult: 1.15, valueMult: 3.4, logsBonus: 1 },
-  2: { name: 'Amber Sap Pine', colorHex: 0xfb923c, hpMult: 1.05, valueMult: 1.85, logsBonus: 0 },
-  3: { name: 'Ancient Ironwood', colorHex: 0x94a3b8, hpMult: 2.15, valueMult: 4.2, logsBonus: 2 },
+  0: { name: 'Timber Pine', colorHex: 0xecfdf5, hpMult: 1.0, valueMult: 1.0, logsBonus: 0 },
+  1: { name: 'Oak Tree', colorHex: 0x86efac, hpMult: 1.15, valueMult: 1.85, logsBonus: 1 },
+  2: { name: 'Redwood Cedar', colorHex: 0xfdba74, hpMult: 1.3, valueMult: 2.75, logsBonus: 1 },
+  3: { name: 'Redwood Cedar', colorHex: 0xfdba74, hpMult: 1.3, valueMult: 2.75, logsBonus: 1 },
 };
 
 export const BRANCH_META: Record<SkillBranch, { label: string; accent: string; border: string; bg: string }> = {

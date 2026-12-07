@@ -109,7 +109,6 @@ export class ForestField {
         const hash = Math.sin((gx + zone * 31) * 12.9898 + (gz + zone * 17) * 78.233) * 43758.5453;
         const f1 = hash - Math.floor(hash);
         const f2 = hash * 1.61 - Math.floor(hash * 1.61);
-        const f3 = hash * 2.37 - Math.floor(hash * 2.37);
 
         const wx = bx + (f1 - 0.5) * step * 0.45;
         const wz = bz + (f2 - 0.5) * step * 0.45;
@@ -119,15 +118,12 @@ export class ForestField {
         if (Math.abs(wx) < RIVER_BANK_CLEAR) continue;
         if (Math.hypot(wx - SAWMILL_POS.x, wz - SAWMILL_POS.z) < SAWMILL_CLEAR_RADIUS) continue;
 
-        let kind: TreeKind = 0;
-        if (items.length >= 6) {
-          if (f3 > 0.968) kind = 3; // Ancient Ironwood (~3.2%)
-          else if (f3 > 0.908) kind = 1; // Golden Pine (~6%)
-          else if (f3 > 0.848) kind = 2; // Amber Sap Pine (~6%)
-        }
+        // Uniform tree per zone band: Zones 1-5 Timber Pine (0), Zones 6-10 Oak (1), Zones 11-15 Cedar (2)
+        const band = Math.floor((zone - 1) / 5) % 3;
+        const kind: TreeKind = band as TreeKind;
         const meta = TREE_KIND_META[kind];
-        const sc = (0.9 + f1 * 0.45) * (kind === 3 ? 1.12 : 1.0);
-        const initHp = (5.4 + f1 * 3.2) * (1 + (zone - 1) * 0.16) * meta.hpMult;
+        const sc = 1.05;
+        const initHp = Number((6.2 * (1 + (zone - 1) * 0.14) * meta.hpMult).toFixed(2));
         items.push({ x: wx, z: wz, scale: sc, yaw: f2 * Math.PI * 2, hp: initHp, kind });
       }
     }
