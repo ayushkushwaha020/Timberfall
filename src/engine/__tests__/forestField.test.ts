@@ -112,9 +112,9 @@ describe('ForestField, Domino Felling & BeaverCrew Math', () => {
     expect(field.getLocalTreeDensityAt(9999, 9999, 1)).toBe(0);
   });
 
-  it('runs BeaverCrew two-trip haul and triggers Dam Bonus callback', () => {
+  it('runs BeaverCrew two-trip haul of fallen tree logs and leaves player logs untouched', () => {
     const crew = new BeaverCrew();
-    let carried = 4;
+    let fallenLogs = 4;
     let delivered = 0;
     let bonusCount = 0;
 
@@ -123,12 +123,11 @@ describe('ForestField, Domino Felling & BeaverCrew Math', () => {
         enabled: true,
         speed: 45,
         perTripLogs: 1,
-        playerX: SAWMILL_POS.x + 8,
-        playerZ: SAWMILL_POS.z - 8,
-        carriedLogs: carried,
-        onPickupFromPlayer: (req) => {
-          const take = Math.min(req, carried);
-          carried -= take;
+        findNearestFallenLog: () =>
+          fallenLogs > 0 ? { x: SAWMILL_POS.x + 8, z: SAWMILL_POS.z - 8 } : null,
+        onPickupFallenLog: (_tx, _tz, req) => {
+          const take = Math.min(req, fallenLogs);
+          fallenLogs -= take;
           return take;
         },
         onDeliverToMill: (logs) => {
@@ -144,6 +143,7 @@ describe('ForestField, Domino Felling & BeaverCrew Math', () => {
     expect(delivered).toBe(2);
     expect(bonusCount).toBe(1);
     expect(crew.cyclesCompleted).toBe(1);
+    expect(fallenLogs).toBe(2);
   });
 
   it('generates rare tree variants and finds nearest target cleanly', () => {

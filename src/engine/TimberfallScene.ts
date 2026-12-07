@@ -31,6 +31,7 @@ import {
   UpgradeId,
 } from '../types/game';
 import { BeaverCrew, CrewState } from './BeaverCrew';
+import { getDifficultyProfile } from './difficultyCurve';
 import { GrizzlyHazard } from './wildlifeHazard';
 import {
   ForestField,
@@ -118,6 +119,7 @@ interface TimberLog {
   valueMult: number;
   dominoMult: number;
   pickupCooldown: number;
+  fromFallenTree: boolean;
 }
 
 interface ChipParticle {
@@ -291,8 +293,8 @@ export class TimberfallScene {
   private stunnedTimer = 0;
   private feverMult = 1.0;
   private feverTimer = 0;
-  private camTrauma = 0;
-  private logjamSpawnTimer = 28;
+  private sessionPlaySeconds = 0;
+  private logjamSpawnTimer = 45;
   private logjams: RiverLogjam[] = [];
   private logjamGroup = new THREE.Group();
   private targetLockRing!: THREE.Mesh;
@@ -329,13 +331,47 @@ export class TimberfallScene {
     enabled: false,
     speed: 6.5,
     perTripLogs: 1,
-    playerX: 0,
-    playerZ: 0,
-    carriedLogs: 0,
-    onPickupFromPlayer: (req: number) => {
-      const take = Math.min(this.carriedLogs, req);
-      this.carriedLogs = Math.max(0, this.carriedLogs - take);
-      return take;
+    findNearestFallenLog: (bx: number, bz: number) => {
+      let best: { x: number; z: number } | null = null;
+      let bestD = Infinity;
+      for (let i = 0; i < this.logs.length; i++) {
+        const l = this.logs[i];
+        if (
+          !l.active ||
+          !l.fromFallenTree ||
+          Math.abs(l.x) <= RIVER_HALF_WIDTH ||
+          l.y > 0.45 ||
+          l.z >= SAWMILL_POS.z - 2.5
+        ) {
+          continue;
+        }
+        const d = Math.hypot(l.x - bx, l.z - bz);
+        if (d < bestD) {
+          bestD = d;
+          best = { x: l.x, z: l.z };
+        }
+      }
+      return best;
+    },
+    onPickupFallenLog: (tx: number, tz: number, req: number) => {
+      let picked = 0;
+      for (let i = 0; i < this.logs.length && picked < req; i++) {
+        const l = this.logs[i];
+        if (
+          !l.active ||
+          !l.fromFallenTree ||
+          Math.abs(l.x) <= RIVER_HALF_WIDTH ||
+          l.y > 0.45 ||
+          l.z >= SAWMILL_POS.z - 2.5
+        ) {
+          continue;
+        }
+        if (Math.hypot(l.x - tx, l.z - tz) <= 4.2) {
+          l.active = false;
+          picked++;
+        }
+      }
+      return picked;
     },
     onDeliverToMill: (logs: number) => {
       const earned = logs * this.getEffectiveLogValue() * this.feverMult;
@@ -586,7 +622,7 @@ export class TimberfallScene {
       }
 
       const crewState: CrewState =
-        p.crewState === 'to_player' || p.crewState === 'to_mill' || p.crewState === 'sorting_bonus'
+        p.crewState === 'to_fallen_log' || p.crewState === 'to_mill' || p.crewState === 'sorting_bonus'
           ? p.crewState
           : 'idle';
 
@@ -722,8 +758,8 @@ export class TimberfallScene {
     this.stunnedTimer = 0;
     this.feverMult = 1.0;
     this.feverTimer = 0;
-    this.camTrauma = 0;
-    this.logjamSpawnTimer = 28;
+    this.sessionPlaySeconds = 0;
+    this.logjamSpawnTimer = 45;
     this.rollNewContract();
     this.coopAccum = 0;
     this.dominoCombo = 0;
@@ -1046,6 +1082,7 @@ export class TimberfallScene {
         valueMult: 1,
         dominoMult: 1,
         pickupCooldown: 0,
+        fromFallenTree: false,
       });
     }
     this.scene.add(this.logMesh);
@@ -1992,7 +2029,9 @@ export class TimberfallScene {
       this.updateChopping(dt);
       this.updateTargetLock(elapsed);
       if (this.hasBeaverCrew) this.updateCrew(dt, elapsed);
-      const bearActive = this.currentZone >= 2 || this.clearedPctCache >= 18;
+      const diff = getDifficultyProfile(this.sessionPlaySeconds);
+      const bearActive =
+        diff.hazardsEnabled && (this.currentZone >= 2 || this.clearedPctCache >= 18);
       if (bearActive && !this.bearAnnounced) {
         this.bearAnnounced = true;
         this.onToast({
@@ -2027,7 +2066,6 @@ export class TimberfallScene {
           this.totalEarned += reward;
           this.grantXp(18);
           this.boostFever(0.35);
-          this.camTrauma = Math.min(1, this.camTrauma + 0.35);
           soundEngine.playRelic();
           this.spawnParticles(bx, bz, 8, 0xfbbf24);
           this.onToast({
@@ -2053,7 +2091,6 @@ export class TimberfallScene {
           this.stunnedTimer = Math.max(this.stunnedTimer, 1.5);
           this.feverMult = 1.0;
           this.feverTimer = 0;
-          this.camTrauma = Math.min(1, this.camTrauma + 0.65);
           soundEngine.playTreeFall(2);
           this.spawnParticles(this.playerPos.x, this.playerPos.z, 9, 0xef4444);
           this.onToast({
@@ -2104,10 +2141,10 @@ export class TimberfallScene {
   };
 
   private updateTimers(dt: number) {
+    this.sessionPlaySeconds += dt;
     if (this.stunnedTimer > 0) this.stunnedTimer = Math.max(0, this.stunnedTimer - dt);
     if (this.surgeActive > 0) this.surgeActive = Math.max(0, this.surgeActive - dt);
     if (this.surgeCooldown > 0) this.surgeCooldown = Math.max(0, this.surgeCooldown - dt);
-    if (this.camTrauma > 0) this.camTrauma = Math.max(0, this.camTrauma - dt * 2.6);
     if (this.feverTimer > 0) {
       this.feverTimer -= dt;
       if (this.feverTimer <= 0) {
@@ -2253,10 +2290,7 @@ export class TimberfallScene {
 
     this.camPosSmooth.lerp(desiredPos, alpha);
     this.camLookSmooth.lerp(desiredLook, alpha);
-    const shake = this.camTrauma * this.camTrauma * 0.28;
-    const jx = shake > 0.002 ? Math.sin(performance.now() * 0.05) * shake : 0;
-    const jy = shake > 0.002 ? Math.cos(performance.now() * 0.067) * shake * 0.8 : 0;
-    this.camera.position.set(this.camPosSmooth.x + jx, this.camPosSmooth.y + jy, this.camPosSmooth.z);
+    this.camera.position.set(this.camPosSmooth.x, this.camPosSmooth.y, this.camPosSmooth.z);
     this.camera.lookAt(this.camLookSmooth);
     this.skyMesh.position.set(this.camera.position.x, 0, this.camera.position.z);
     this.camera.updateMatrixWorld();
@@ -2406,9 +2440,11 @@ export class TimberfallScene {
   }
 
   private updateLogjamSpawns(dt: number) {
+    const diff = getDifficultyProfile(this.sessionPlaySeconds);
+    if (!diff.hazardsEnabled) return;
     this.logjamSpawnTimer -= dt;
     if (this.logjamSpawnTimer > 0) return;
-    this.logjamSpawnTimer = 38;
+    this.logjamSpawnTimer = Math.round(38 * diff.hazardIntervalMult);
     if (this.logjams.length >= 2) return;
     const hasRiverLogs = this.logs.some((l) => l.active && Math.abs(l.x) <= RIVER_HALF_WIDTH);
     if (!hasRiverLogs) return;
@@ -2479,7 +2515,6 @@ export class TimberfallScene {
         soundEngine.playChopTick(TOOL_MAP[this.equippedTool].isMotorized);
         jam.hp -= power;
         this.spawnParticles(jam.x, jam.z, 2, 0xf97316);
-        this.camTrauma = Math.min(1, this.camTrauma + 0.14);
         if (jam.hp <= 0) {
           disposeObjectTree(jam.mesh);
           this.logjamGroup.remove(jam.mesh);
@@ -2522,7 +2557,6 @@ export class TimberfallScene {
     if (damageDone > 0) {
       this.isChoppingNow = true;
       soundEngine.playChopTick(TOOL_MAP[this.equippedTool].isMotorized);
-      this.camTrauma = Math.min(1, this.camTrauma + 0.12);
 
       if (primaryHit) {
         this.currentTargetTree = {
@@ -2546,7 +2580,6 @@ export class TimberfallScene {
 
       if (felledTrees.length > 0) {
         let maxDepth = 1;
-        this.camTrauma = Math.min(1, this.camTrauma + 0.34);
         this.advanceContract('fell', felledTrees.length);
         this.boostFever(0.18 + Math.min(0.25, (felledTrees.length - 1) * 0.1));
 
@@ -2677,7 +2710,6 @@ export class TimberfallScene {
           this.feverMult = 1.0;
           this.feverTimer = 0;
           this.isChoppingNow = false;
-          this.camTrauma = Math.min(1, this.camTrauma + 0.58);
           soundEngine.playTreeFall(2);
           this.spawnParticles(this.playerPos.x, this.playerPos.z, 8, 0xef4444);
           this.onToast({
@@ -2747,6 +2779,7 @@ export class TimberfallScene {
     slot.valueMult = valueMult;
     slot.dominoMult = 1;
     slot.pickupCooldown = pickupCooldown;
+    slot.fromFallenTree = false;
   }
 
   private spawnTimberLogs(f: FallingTreeAnim) {
@@ -2775,6 +2808,7 @@ export class TimberfallScene {
       slot.valueMult = f.valueMult;
       slot.dominoMult = dominoMult;
       slot.pickupCooldown = 0.25;
+      slot.fromFallenTree = true;
     }
   }
 
@@ -2893,9 +2927,6 @@ export class TimberfallScene {
     opts.enabled = this.hasBeaverCrew;
     opts.speed = 6.5 * (1 + (this.crewUpgrades.crewSpeed || 0) * 0.25);
     opts.perTripLogs = 1 + (this.crewUpgrades.crewStrength || 0);
-    opts.playerX = this.playerPos.x;
-    opts.playerZ = this.playerPos.z;
-    opts.carriedLogs = this.carriedLogs;
     this.crew.update(dt, elapsed, opts);
   }
 

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { SAWMILL_POS } from './forestField';
 
-export type CrewState = 'idle' | 'to_player' | 'to_mill' | 'sorting_bonus';
+export type CrewState = 'idle' | 'to_fallen_log' | 'to_mill' | 'sorting_bonus';
 
 export class BeaverCrew {
   public readonly root = new THREE.Group();
@@ -16,7 +16,9 @@ export class BeaverCrew {
   private tailMesh!: THREE.Mesh;
   private pos = new THREE.Vector3(SAWMILL_POS.x + 2.6, 0, SAWMILL_POS.z - 2.2);
   private readonly millTarget = new THREE.Vector3(SAWMILL_POS.x + 2.4, 0, SAWMILL_POS.z - 2.0);
-  private readonly playerTarget = new THREE.Vector3();
+  private readonly fallenLogTarget = new THREE.Vector3();
+  private targetLogX = 0;
+  private targetLogZ = 0;
 
   constructor() {
     this.buildMesh();
@@ -81,6 +83,9 @@ export class BeaverCrew {
     this.cyclesCompleted = Math.max(0, Math.floor(cyclesCompleted));
     this.carriedInCycle = Math.max(0, Math.floor(carriedInCycle));
     this.bonusDwell = 0;
+    if ((this.state as string) === 'to_player') {
+      this.state = 'idle';
+    }
     if (this.state === 'idle' || this.state === 'sorting_bonus' || this.state === 'to_mill') {
       this.pos.copy(this.millTarget);
     }
@@ -93,8 +98,8 @@ export class BeaverCrew {
 
   public getStateLabel(): string {
     switch (this.state) {
-      case 'to_player':
-        return `Fetching Logs (${this.tripsInCycle + 1}/2)`;
+      case 'to_fallen_log':
+        return `Collecting Fallen Trees (${this.tripsInCycle + 1}/2)`;
       case 'to_mill':
         return `Hauling ${this.carryLogs} Log${this.carryLogs === 1 ? '' : 's'} to Mill`;
       case 'sorting_bonus':
@@ -111,10 +116,8 @@ export class BeaverCrew {
       enabled: boolean;
       speed: number;
       perTripLogs: number;
-      playerX: number;
-      playerZ: number;
-      carriedLogs: number;
-      onPickupFromPlayer: (reqLogs: number) => number;
+      findNearestFallenLog: (bx: number, bz: number) => { x: number; z: number } | null;
+      onPickupFallenLog: (tx: number, tz: number, reqLogs: number) => number;
       onDeliverToMill: (logs: number) => void;
       onCycleBonus: () => void;
     },
@@ -122,21 +125,24 @@ export class BeaverCrew {
     this.root.visible = opts.enabled;
     if (!opts.enabled) return;
 
-    this.playerTarget.set(opts.playerX, 0, opts.playerZ);
     this.tailMesh.rotation.x = Math.sin(elapsed * 9) * 0.2;
     this.logBundleMesh.visible = this.carryLogs > 0;
 
     if (this.state === 'idle') {
-      if (opts.carriedLogs >= 1) {
-        this.state = 'to_player';
+      const nextLog = opts.findNearestFallenLog(this.pos.x, this.pos.z);
+      if (nextLog) {
+        this.targetLogX = nextLog.x;
+        this.targetLogZ = nextLog.z;
+        this.fallenLogTarget.set(nextLog.x, 0, nextLog.z);
+        this.state = 'to_fallen_log';
       } else if (this.pos.distanceTo(this.millTarget) > 0.9) {
         this.moveToward(this.millTarget, opts.speed, dt, elapsed);
       }
       return;
     }
 
-    const dest = this.state === 'to_player' ? this.playerTarget : this.millTarget;
-    const arrive = this.state === 'to_player' ? 2.4 : 1.3;
+    const dest = this.state === 'to_fallen_log' ? this.fallenLogTarget : this.millTarget;
+    const arrive = this.state === 'to_fallen_log' ? 1.8 : 1.3;
     const dist = Math.hypot(dest.x - this.pos.x, dest.z - this.pos.z);
 
     if (dist > arrive) {
@@ -144,8 +150,8 @@ export class BeaverCrew {
       return;
     }
 
-    if (this.state === 'to_player') {
-      const picked = opts.onPickupFromPlayer(opts.perTripLogs);
+    if (this.state === 'to_fallen_log') {
+      const picked = opts.onPickupFallenLog(this.targetLogX, this.targetLogZ, opts.perTripLogs);
       if (picked >= 1) {
         this.carryLogs = picked;
         this.carriedInCycle += picked;
@@ -164,12 +170,18 @@ export class BeaverCrew {
       if (this.tripsInCycle >= 2) {
         this.bonusDwell = 0.45;
         this.state = 'sorting_bonus';
-      } else if (opts.carriedLogs >= 1) {
-        this.state = 'to_player';
       } else {
-        this.tripsInCycle = 0;
-        this.carriedInCycle = 0;
-        this.state = 'idle';
+        const another = opts.findNearestFallenLog(this.pos.x, this.pos.z);
+        if (another) {
+          this.targetLogX = another.x;
+          this.targetLogZ = another.z;
+          this.fallenLogTarget.set(another.x, 0, another.z);
+          this.state = 'to_fallen_log';
+        } else {
+          this.tripsInCycle = 0;
+          this.carriedInCycle = 0;
+          this.state = 'idle';
+        }
       }
     } else if (this.state === 'sorting_bonus') {
       if (this.bonusDwell > 0) {
@@ -183,7 +195,15 @@ export class BeaverCrew {
         this.cyclesCompleted += 1;
         opts.onCycleBonus();
       }
-      this.state = opts.carriedLogs >= 1 ? 'to_player' : 'idle';
+      const nextLog = opts.findNearestFallenLog(this.pos.x, this.pos.z);
+      if (nextLog) {
+        this.targetLogX = nextLog.x;
+        this.targetLogZ = nextLog.z;
+        this.fallenLogTarget.set(nextLog.x, 0, nextLog.z);
+        this.state = 'to_fallen_log';
+      } else {
+        this.state = 'idle';
+      }
     }
   }
 
