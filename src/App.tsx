@@ -98,6 +98,7 @@ export function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<TimberfallScene | null>(null);
   const toastIdRef = useRef(1);
+  const resumeAfterModalRef = useRef(false);
 
   const [stats, setStats] = useState<GameStatsSnapshot>(INITIAL_STATS);
   const [liveTouchDevice, setLiveTouchDevice] = useState<boolean>(INITIAL_STATS.isTouchDevice);
@@ -189,13 +190,21 @@ export function App() {
     };
   }, []);
 
+  const closeModal = useCallback(() => {
+    setModal(null);
+    if (resumeAfterModalRef.current) {
+      resumeAfterModalRef.current = false;
+      sceneRef.current?.requestPlay(liveTouchDevice);
+    }
+  }, [liveTouchDevice]);
+
   useEffect(() => {
     const onEsc = (e: KeyboardEvent) => {
-      if (e.code === 'Escape' && modal !== null) setModal(null);
+      if (e.code === 'Escape' && modal !== null) closeModal();
     };
     window.addEventListener('keydown', onEsc);
     return () => window.removeEventListener('keydown', onEsc);
-  }, [modal]);
+  }, [modal, closeModal]);
 
   const handleToggleFullscreen = async () => {
     const doc = document as Document & {
@@ -306,10 +315,12 @@ export function App() {
         onEnterValley={() => sceneRef.current?.requestPlay(liveTouchDevice)}
         onExitPlay={() => sceneRef.current?.exitPlay()}
         onOpenShop={() => {
+          resumeAfterModalRef.current = stats.isPlaying;
           sceneRef.current?.exitPlay();
           setModal('shop');
         }}
         onOpenJournal={() => {
+          resumeAfterModalRef.current = stats.isPlaying;
           sceneRef.current?.exitPlay();
           setModal('journal');
         }}
@@ -334,7 +345,7 @@ export function App() {
         <Suspense fallback={null}>
           <ShopModal
             stats={{ ...stats, isTouchDevice: liveTouchDevice }}
-            onClose={() => setModal(null)}
+            onClose={closeModal}
             onSelectCharacter={(id: CharacterId) => sceneRef.current?.setCharacter(id)}
             onBuyOrEquipTool={(id: ToolId) => sceneRef.current?.buyOrEquipTool(id)}
             onBuyUpgrade={(id: UpgradeId) => sceneRef.current?.buyUpgrade(id)}
@@ -351,7 +362,7 @@ export function App() {
         <Suspense fallback={null}>
           <JournalModal
             stats={{ ...stats, isTouchDevice: liveTouchDevice }}
-            onClose={() => setModal(null)}
+            onClose={closeModal}
             onBuySkill={(id: string) => sceneRef.current?.buySkill(id)}
             onRespecSkills={() => sceneRef.current?.respecSkills()}
           />

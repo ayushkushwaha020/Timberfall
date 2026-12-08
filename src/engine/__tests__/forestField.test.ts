@@ -167,8 +167,8 @@ describe('ForestField, Domino Felling & BeaverCrew Math', () => {
     expect(xpNeededForLevel(1)).toBe(40);
     expect(xpNeededForLevel(Number.NaN)).toBe(40);
     expect(getUpgradeCost(UPGRADE_MAP.edge, 0)).toBe(18);
-    expect(getZoneUnlockCost(1)).toBe(180);
-    expect(getZoneUnlockCost(5)).toBeGreaterThan(180);
+    expect(getZoneUnlockCost(1)).toBe(175);
+    expect(getZoneUnlockCost(5)).toBeGreaterThan(175);
     expect(getZoneBounds(2).outerRadius).toBeGreaterThan(getZoneBounds(1).outerRadius);
   });
 });

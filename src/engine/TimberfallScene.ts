@@ -197,7 +197,11 @@ export class TimberfallScene {
   private trunkMat!: THREE.MeshLambertMaterial;
   private crownMat!: THREE.MeshLambertMaterial;
   private renderedZones = new Map<number, RenderedZoneSlot>();
-  private windUniforms = { uTime: { value: 0 } };
+  private windUniforms = {
+    uTime: { value: 0 },
+    uCamPos: { value: new THREE.Vector3() },
+    uPlayerPos: { value: new THREE.Vector3() },
+  };
   private dummy = new THREE.Object3D();
 
   // Falling trees & River Logs
@@ -334,18 +338,20 @@ export class TimberfallScene {
     enabled: false,
     speed: 6.5,
     perTripLogs: 1,
-    findNearestFallenLog: (bx: number, bz: number) => {
+    findNearestFallenLog: (
+      bx: number,
+      bz: number,
+      avoid?: { x: number; z: number }[],
+    ): { x: number; z: number } | null => {
       let best: { x: number; z: number } | null = null;
       let bestD = Infinity;
       for (let i = 0; i < this.logs.length; i++) {
         const l = this.logs[i];
         const inRiverChute = Math.abs(l.x) < RIVER_HALF_WIDTH - 0.35;
-        if (
-          !l.active ||
-          !l.fromFallenTree ||
-          inRiverChute ||
-          l.y > 0.65
-        ) {
+        if (!l.active || !l.fromFallenTree || inRiverChute || l.y > 0.65) {
+          continue;
+        }
+        if (avoid && avoid.some((a) => Math.hypot(l.x - a.x, l.z - a.z) < 2.2)) {
           continue;
         }
         const d = Math.hypot(l.x - bx, l.z - bz);
@@ -353,6 +359,10 @@ export class TimberfallScene {
           bestD = d;
           best = { x: l.x, z: l.z };
         }
+      }
+      // Fall back to unreserved search if all logs are currently targeted
+      if (!best && avoid && avoid.length > 0) {
+        return this._crewOpts.findNearestFallenLog(bx, bz);
       }
       return best;
     },
@@ -882,10 +892,17 @@ export class TimberfallScene {
           vec3 horizon = mix(dayHorizon, goldHorizon, uCycle);
           vec3 zenith = mix(dayZenith, goldZenith, uCycle);
           vec3 col = mix(horizon, zenith, smoothstep(0.0, 0.72, h));
+          // Volumetric-look layered voxel clouds band
+          vec2 cloudUv = vDir.xz / max(0.14, vDir.y + 0.16);
+          float c1 = sin(cloudUv.x * 1.4 + uCycle * 1.2) * cos(cloudUv.y * 1.2 - uCycle * 0.8);
+          float c2 = sin(cloudUv.x * 3.1 - cloudUv.y * 2.4) * 0.5;
+          float cloudMask = smoothstep(0.28, 0.82, c1 * 0.65 + c2 * 0.35) * smoothstep(0.03, 0.25, h) * (1.0 - smoothstep(0.55, 0.9, h));
+          vec3 cloudCol = mix(vec3(0.98, 0.99, 1.0), vec3(1.0, 0.86, 0.72), uCycle);
+          col = mix(col, cloudCol, cloudMask * 0.58);
           float sun = max(dot(normalize(vDir), sunDir), 0.0);
           vec3 haloCol = mix(vec3(1.0, 0.9, 0.68), vec3(1.0, 0.68, 0.38), uCycle);
-          col += haloCol * pow(sun, 9.0) * (0.48 + 0.16 * uCycle);
-          col += vec3(1.0, 0.98, 0.90) * smoothstep(0.996, 0.9992, sun) * 1.6;
+          col += haloCol * pow(sun, 8.0) * (0.55 + 0.22 * uCycle);
+          col += vec3(1.0, 0.98, 0.92) * smoothstep(0.995, 0.9992, sun) * 1.75;
           gl_FragColor = vec4(col, 1.0);
         }
       `,
@@ -1006,18 +1023,23 @@ export class TimberfallScene {
         .replace(
           '#include <tonemapping_fragment>',
           `vec2 rXZ = vRivWorldPos.xz;
-          float bankEdge = smoothstep(3.3, 4.2, abs(rXZ.x));
-          float w1 = sin(rXZ.x * 2.5 + sin(rXZ.z * 0.4 - uTime * 3.8));
-          float w2 = cos(rXZ.z * 0.65 - uTime * 4.6);
-          float foam = smoothstep(0.45, 0.95, w1 * w2) * 0.28 + bankEdge * 0.46;
+          float bankEdge = smoothstep(3.25, 4.2, abs(rXZ.x));
+          float flowZ = rXZ.y - uTime * 3.8;
+          float w1 = sin(rXZ.x * 2.4 + sin(rXZ.y * 0.42 - uTime * 3.6));
+          float w2 = cos(flowZ * 0.72 + cos(rXZ.x * 1.8));
+          float ripple = 0.5 + 0.5 * sin(rXZ.x * 5.2 + flowZ * 1.5);
+          float foam = smoothstep(0.42, 0.95, w1 * w2) * 0.34 + bankEdge * (0.38 + 0.18 * ripple);
+          vec3 shallowTint = vec3(0.06, 0.68, 0.78);
+          vec3 deepTint = vec3(0.03, 0.34, 0.60);
+          gl_FragColor.rgb = mix(deepTint, shallowTint, bankEdge * 0.75 + ripple * 0.25);
           vec3 viewDirW = normalize(cameraPosition - vRivWorldPos);
-          float fresnel = pow(1.0 - clamp(viewDirW.y, 0.0, 1.0), 3.0);
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.42, 0.76, 0.96), fresnel * 0.36);
-          vec3 waveN = normalize(vec3(w1 * 0.16, 1.0, w2 * 0.16));
+          float fresnel = pow(1.0 - clamp(viewDirW.y, 0.0, 1.0), 2.8);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.54, 0.85, 0.98), fresnel * 0.48);
+          vec3 waveN = normalize(vec3(w1 * 0.18, 1.0, w2 * 0.18));
           vec3 halfV = normalize(uSunDir + viewDirW);
-          float glint = pow(max(dot(waveN, halfV), 0.0), 42.0);
-          gl_FragColor.rgb += vec3(1.0, 0.95, 0.8) * glint * 0.48;
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.86, 0.97, 1.0), clamp(foam, 0.0, 0.68));
+          float glint = pow(max(dot(waveN, halfV), 0.0), 46.0);
+          gl_FragColor.rgb += vec3(1.0, 0.96, 0.84) * glint * 0.62;
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.90, 0.98, 1.0), clamp(foam, 0.0, 0.72));
           #include <tonemapping_fragment>`,
         );
     };
@@ -1053,14 +1075,17 @@ export class TimberfallScene {
 
     this.trunkMat = new THREE.MeshLambertMaterial({ map: this.barkTex });
     this.crownMat = new THREE.MeshLambertMaterial({ color: 0xffffff, map: this.needleTex });
-    this.crownMat.customProgramCacheKey = () => 'tf-pine-wind-v2';
+    this.crownMat.customProgramCacheKey = () => 'tf-pine-wind-v3';
     this.crownMat.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = this.windUniforms.uTime;
+      shader.uniforms.uCamPos = this.windUniforms.uCamPos;
+      shader.uniforms.uPlayerPos = this.windUniforms.uPlayerPos;
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <common>',
           `#include <common>
-          uniform float uTime;`,
+          uniform float uTime;
+          varying vec3 vCrownWorldPos;`,
         )
         .replace(
           '#include <begin_vertex>',
@@ -1070,6 +1095,37 @@ export class TimberfallScene {
             float hFrac = clamp((transformed.y - 2.6) / 6.8, 0.0, 1.0);
             transformed.x += sin(uTime * 1.9 + tPos.x * 0.35 + tPos.z * 0.25) * 0.24 * hFrac;
           #endif`,
+        )
+        .replace(
+          '#include <worldpos_vertex>',
+          `#include <worldpos_vertex>
+          #ifdef USE_INSTANCING
+            vCrownWorldPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+          #else
+            vCrownWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+          #endif`,
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          uniform vec3 uCamPos;
+          uniform vec3 uPlayerPos;
+          varying vec3 vCrownWorldPos;`,
+        )
+        .replace(
+          '#include <clipping_planes_fragment>',
+          `#include <clipping_planes_fragment>
+          vec3 seg = (uPlayerPos + vec3(0.0, 1.35, 0.0)) - uCamPos;
+          float segLenSq = max(0.001, dot(seg, seg));
+          float tProj = clamp(dot(vCrownWorldPos - uCamPos, seg) / segLenSq, 0.0, 1.0);
+          vec3 closestPt = uCamPos + seg * tProj;
+          float rayDist = length(vCrownWorldPos - closestPt);
+          float camDist = length(vCrownWorldPos - uCamPos);
+          if (camDist < 3.6 || (tProj < 0.92 && rayDist < 2.25)) {
+            float dither = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+            if (camDist < 2.6 || rayDist < 1.5 || dither > 0.22) discard;
+          }`,
         );
     };
 
@@ -1489,13 +1545,13 @@ export class TimberfallScene {
   public requestPlay(preferTouch = false) {
     soundEngine.unlock();
     this.hasInteracted = true;
+    this.touchPlayActive = true;
+    this.emitStats();
     if (
       preferTouch ||
       this.isTouchDevice ||
       typeof this.renderer.domElement.requestPointerLock !== 'function'
     ) {
-      this.touchPlayActive = true;
-      this.emitStats();
       return;
     }
     try {
@@ -2311,22 +2367,35 @@ export class TimberfallScene {
       const right = this._right.set(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw));
       desiredPos
         .copy(this.playerPos)
-        .addScaledVector(fwd, 5.2)
-        .addScaledVector(right, 2.4)
-        .setY(this.playerPos.y + Math.max(2.4, 3.8 - this.camPitch * 2.4));
-      desiredLook.copy(this.playerPos).addScaledVector(fwd, 1.2).setY(this.playerPos.y + 1.1);
+        .addScaledVector(fwd, 4.6)
+        .addScaledVector(right, 2.0)
+        .setY(this.playerPos.y + Math.max(2.1, 3.2 - this.camPitch * 2.1));
+      desiredLook.copy(this.playerPos).addScaledVector(fwd, 0.8).setY(this.playerPos.y + 1.15);
     } else {
       desiredPos
         .copy(this.playerPos)
-        .addScaledVector(fwd, -7.2)
-        .setY(this.playerPos.y + Math.max(2.2, 4.4 - this.camPitch * 4.2));
-      desiredLook.copy(this.playerPos).addScaledVector(fwd, 2.8).setY(this.playerPos.y + 1.0);
+        .addScaledVector(fwd, -5.8)
+        .setY(this.playerPos.y + Math.max(2.0, 3.35 - this.camPitch * 3.1));
+      desiredLook.copy(this.playerPos).addScaledVector(fwd, 2.4).setY(this.playerPos.y + 1.1);
+    }
+
+    // Prevent camera from entering Sawmill Lodge cabin & roof volume (East bank around x=+4.5, z=14)
+    if (
+      desiredPos.x > -0.2 &&
+      desiredPos.x < 9.2 &&
+      desiredPos.z > 9.8 &&
+      desiredPos.z < 18.2 &&
+      desiredPos.y < 6.8
+    ) {
+      desiredPos.y = Math.max(desiredPos.y, 7.1);
     }
 
     this.camPosSmooth.lerp(desiredPos, alpha);
     this.camLookSmooth.lerp(desiredLook, alpha);
     this.camera.position.set(this.camPosSmooth.x, this.camPosSmooth.y, this.camPosSmooth.z);
     this.camera.lookAt(this.camLookSmooth);
+    this.windUniforms.uCamPos.value.copy(this.camera.position);
+    this.windUniforms.uPlayerPos.value.copy(this.playerPos);
     this.skyMesh.position.set(this.camera.position.x, 0, this.camera.position.z);
     this.camera.updateMatrixWorld();
   }
@@ -2818,10 +2887,27 @@ export class TimberfallScene {
   private updateCrew(dt: number, elapsed: number) {
     const primary = this.beaverFleet[0] ?? this.crewUpgrades;
     const overflowBoost = 1 + Math.max(0, this.beaverFleet.length - 12) * 0.25;
+    const claimedTargets: { x: number; z: number }[] = [];
+    const collectClaimed = (excludeUnitIdx: number) => {
+      claimedTargets.length = 0;
+      if (excludeUnitIdx !== 0) {
+        const t = this.crew.getTargetLogPos();
+        if (t) claimedTargets.push(t);
+      }
+      for (let j = 0; j < this.extraBeavers.length; j++) {
+        if (j + 1 === excludeUnitIdx) continue;
+        const t = this.extraBeavers[j].getTargetLogPos();
+        if (t) claimedTargets.push(t);
+      }
+      return claimedTargets;
+    };
+
     const opts = this._crewOpts;
     opts.enabled = this.hasBeaverCrew && this.isBeaverUnitActive(0);
     opts.speed = 6.5 * (1 + (primary.crewSpeed || 0) * 0.25) * overflowBoost;
     opts.perTripLogs = Math.round((1 + (primary.crewStrength || 0)) * overflowBoost);
+    opts.findNearestFallenLog = (bx, bz) =>
+      this._findFallenLogFiltered(bx, bz, collectClaimed(0));
     this.crew.update(dt, elapsed, opts);
 
     for (let i = 0; i < this.extraBeavers.length; i++) {
@@ -2832,12 +2918,41 @@ export class TimberfallScene {
         enabled: this.isBeaverUnitActive(unitIdx),
         speed: 6.5 * (1 + (unit.crewSpeed || 0) * 0.25),
         perTripLogs: 1 + (unit.crewStrength || 0),
-        findNearestFallenLog: opts.findNearestFallenLog,
+        findNearestFallenLog: (bx, bz) =>
+          this._findFallenLogFiltered(bx, bz, collectClaimed(unitIdx)),
         onPickupFallenLog: opts.onPickupFallenLog,
         onDeliverToMill: opts.onDeliverToMill,
         onCycleBonus: opts.onCycleBonus,
       });
     }
+  }
+
+  private _findFallenLogFiltered(
+    bx: number,
+    bz: number,
+    avoid?: { x: number; z: number }[],
+  ): { x: number; z: number } | null {
+    let best: { x: number; z: number } | null = null;
+    let bestD = Infinity;
+    for (let i = 0; i < this.logs.length; i++) {
+      const l = this.logs[i];
+      const inRiverChute = Math.abs(l.x) < RIVER_HALF_WIDTH - 0.35;
+      if (!l.active || !l.fromFallenTree || inRiverChute || l.y > 0.65) {
+        continue;
+      }
+      if (avoid && avoid.some((a) => Math.hypot(l.x - a.x, l.z - a.z) < 2.2)) {
+        continue;
+      }
+      const d = Math.hypot(l.x - bx, l.z - bz);
+      if (d < bestD) {
+        bestD = d;
+        best = { x: l.x, z: l.z };
+      }
+    }
+    if (!best && avoid && avoid.length > 0) {
+      return this._findFallenLogFiltered(bx, bz);
+    }
+    return best;
   }
 
   private updateRelics(dt: number, elapsed: number) {

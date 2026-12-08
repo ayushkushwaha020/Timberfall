@@ -96,6 +96,11 @@ export class BeaverCrew {
     return this.carriedInCycle;
   }
 
+  public getTargetLogPos(): { x: number; z: number } | null {
+    if (this.state !== 'to_fallen_log') return null;
+    return { x: this.targetLogX, z: this.targetLogZ };
+  }
+
   public getStateLabel(): string {
     switch (this.state) {
       case 'to_fallen_log':

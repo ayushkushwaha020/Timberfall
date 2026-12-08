@@ -102,10 +102,10 @@ export const JournalModal: React.FC<JournalModalProps> = ({
           </div>
         </div>
 
-        <div className="touch-pan-y flex-1 overflow-y-auto p-4 sm:p-6" role="tabpanel">
+        <div className="touch-pan-y flex-1 overflow-y-auto p-3 sm:p-4" role="tabpanel">
           {tab === 'skills' ? (
             <div>
-              <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-800 bg-stone-900/60 px-4 py-3">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-800 bg-stone-900/60 px-3.5 py-2">
                 <div>
                   <div className="text-sm font-semibold text-stone-100">
                     Skill Points: <span className="text-amber-400">{stats.skillPoints} SP</span>
@@ -117,14 +117,14 @@ export const JournalModal: React.FC<JournalModalProps> = ({
                 <button
                   type="button"
                   onClick={onRespecSkills}
-                  className="flex min-h-[44px] items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-800 px-3 py-2 text-xs font-semibold text-stone-200 hover:bg-stone-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                  className="flex min-h-[38px] items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-800 px-3 py-1.5 text-xs font-semibold text-stone-200 hover:bg-stone-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                   Respec
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
                 {BRANCHES.map((branch) => {
                   const meta = BRANCH_META[branch];
                   const list = SKILLS.filter((s) => s.branch === branch).sort(
@@ -133,10 +133,10 @@ export const JournalModal: React.FC<JournalModalProps> = ({
                   return (
                     <div
                       key={branch}
-                      className={`flex flex-col gap-3 rounded-xl border p-3.5 ${meta.border} ${meta.bg}`}
+                      className={`flex flex-col gap-2 rounded-xl border p-2.5 ${meta.border} ${meta.bg}`}
                     >
                       <div
-                        className={`text-center text-xs font-bold uppercase tracking-wider ${meta.accent}`}
+                        className={`text-center text-[11px] font-bold uppercase tracking-wider ${meta.accent}`}
                       >
                         {meta.label}
                       </div>
@@ -148,7 +148,7 @@ export const JournalModal: React.FC<JournalModalProps> = ({
                         return (
                           <div
                             key={skill.id}
-                            className={`rounded-lg border p-3 ${
+                            className={`rounded-lg border p-2.5 ${
                               isMax
                                 ? 'border-amber-400/60 bg-stone-900/90'
                                 : reqMet
@@ -164,15 +164,15 @@ export const JournalModal: React.FC<JournalModalProps> = ({
                                 {rank}/{skill.maxRank}
                               </span>
                             </div>
-                            <div className="mt-1 text-sm font-bold text-stone-100">{skill.name}</div>
-                            <p className="mt-1 text-xs leading-snug text-stone-300">
+                            <div className="mt-0.5 text-xs font-bold text-stone-100">{skill.name}</div>
+                            <p className="mt-0.5 text-[11px] leading-snug text-stone-300">
                               {skill.description}
                             </p>
                             <button
                               type="button"
                               onClick={() => onBuySkill(skill.id)}
                               disabled={!canBuy}
-                              className={`mt-2.5 min-h-[44px] w-full rounded-md py-2 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                              className={`mt-2 min-h-[34px] w-full rounded-md py-1.5 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
                                 isMax
                                   ? 'bg-amber-500/20 text-amber-300 cursor-default'
                                   : canBuy

@@ -14,7 +14,7 @@
 ---
 
 ## 2. Commit History & Count
-- **Total Commits:** `9`
+- **Total Commits:** `10`
 - **Recorded History:**
   1. `d9a3e50` | `2026-02-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: initialize Timberfall 3D lumberjack & river log-driving game` (`31` files, `10,388` insertions)
   2. `d08def2` | `2026-12-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `docs: record GitHub origin remote in agent.md`
@@ -24,7 +24,8 @@
   6. `fa3c5f9` | `2026-12-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: add 4 switchable lumberjack characters, crisp plaid customization & fill lighting`
   7. `fa3c5f9..HEAD~2` | `2026-12-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `style: upgrade desktop sun shadow map resolution to 2048px`
   8. `1fc247b` | `2026-12-07` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: add pixel skin shading, contact AO, sky cycle, ambient chimes & RIFT telemetry`
-  9. `HEAD` (`feat: fix beaver fallen-log pickup across whole valley + unlimited sequential beavers`) | `2026-12-07` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Removed the sawmill-z cutoff that prevented beavers from picking up earlier southern bank logs, added retry targeting in `BeaverCrew`, and added unlimited sequential Beaver unlocks (`2x` per-unit upgrade scaling once previous beaver is maxed).
+  9. `2a2efbf` | `2026-12-07` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: fix beaver fallen-log pickup across whole valley + unlimited sequential beavers`
+  10. `HEAD` (`fix: repair river water shader, add canopy dithering, clean HUD layout & reserve beaver targets`) | `2026-12-08` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Fixed the river fragment shader `rXZ.z -> rXZ.y` compilation failure, upgraded sky clouds + river foam/glints, added GPU screen-door canopy dithering & Sawmill roof collision for 2nd/3rd POV, cleared Sawmill bridge tree spawns, docked Contract cards without overlapping `[V]`/POV pills, reserved multi-beaver log targets, fitted Skills tiers inside 800px viewports, and resumed active play cleanly after closing modals.
 
 ---
 

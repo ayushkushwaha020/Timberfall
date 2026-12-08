@@ -114,9 +114,10 @@ export class ForestField {
         const wz = bz + (f2 - 0.5) * step * 0.45;
         const wr = Math.hypot(wx, wz);
         if (wr > outerRadius - 0.9 || (zone > 1 && wr < innerRadius + 0.4)) continue;
-        // Keep river channel & sawmill yard clear of trees
+        // Keep river channel, bridge deck, & sawmill lodge/kiln/wagon apron clear of trees
         if (Math.abs(wx) < RIVER_BANK_CLEAR) continue;
-        if (Math.hypot(wx - SAWMILL_POS.x, wz - SAWMILL_POS.z) < SAWMILL_CLEAR_RADIUS) continue;
+        if (Math.hypot(wx - SAWMILL_POS.x, wz - SAWMILL_POS.z) < SAWMILL_CLEAR_RADIUS + 1.8) continue;
+        if (Math.abs(wx) < 11.2 && Math.abs(wz - SAWMILL_POS.z) < 6.8) continue;
 
         // Uniform tree per zone band: Zones 1-5 Timber Pine (0), Zones 6-10 Oak (1), Zones 11-15 Cedar (2)
         const band = Math.floor((zone - 1) / 5) % 3;

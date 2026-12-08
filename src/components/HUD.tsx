@@ -96,71 +96,120 @@ export const HUD: React.FC<HUDProps> = ({
       }}
     >
       {/* Top Bar (hidden when modal is open so focus remains trapped) */}
-      <div className={`relative z-30 flex flex-wrap items-start justify-between gap-2 ${modalOpen ? 'hidden' : ''}`}>
-        {stats.isPlaying ? (
-          <div
-            style={{ fontSize: `${Math.round(12 * hudScale)}px` }}
-            className="pointer-events-auto flex max-w-full flex-wrap items-center gap-2 rounded-full border border-stone-700/60 bg-stone-950/70 px-3 py-1.5 shadow-lg backdrop-blur-md"
-          >
-            <span className="font-black text-emerald-400">${stats.cash.toFixed(0)}</span>
-            <span className="text-stone-600">|</span>
-            <span className="flex items-center gap-1 font-semibold text-lime-300">
-              <Trees className="h-3.5 w-3.5 shrink-0" />
-              {stats.allZonesCleared
-                ? 'All 15 Cleared!'
-                : `R${stats.currentZone} ${stats.zoneClearedPct.toFixed(0)}%`}
-            </span>
-            <span className="text-stone-600">|</span>
-            <span className={`font-semibold ${carryFull ? 'text-rose-400 animate-pulse' : 'text-amber-300'}`}>
-              {stats.carriedLogs}/{stats.carryCapacity} logs
-            </span>
-            {stats.riverLogsCount > 0 && (
-              <>
-                <span className="text-stone-600">|</span>
-                <span className="flex items-center gap-1 text-[11px] font-bold text-cyan-300">
-                  <Waves className="h-3 w-3" /> {stats.riverLogsCount}
-                </span>
-              </>
-            )}
-            {stats.dominoCombo > 1 && (
-              <>
-                <span className="text-stone-600">|</span>
-                <span className="font-black text-orange-400">DOMINO x{stats.dominoCombo}</span>
-              </>
-            )}
-            {stats.feverMult > 1.01 && (
-              <>
-                <span className="text-stone-600">|</span>
-                <span className="font-black text-yellow-300">
-                  FEVER x{stats.feverMult.toFixed(2)}
-                </span>
-              </>
-            )}
-          </div>
-        ) : (
-          <div className="pointer-events-auto hidden w-64 rounded-2xl border border-stone-700/60 bg-stone-950/75 p-3 shadow-xl backdrop-blur-md sm:block sm:p-3.5">
-            <div className="flex items-baseline justify-between">
-              <div className="text-xl font-black tracking-tight text-emerald-400">
-                ${stats.cash.toFixed(2)}
-              </div>
-              <div className="text-xs font-semibold text-amber-300">
-                ${stats.effectiveLogValue.toFixed(2)}/log
-              </div>
-            </div>
-            <div className="mt-1.5 flex items-center justify-between text-[11px] text-stone-300">
-              <span>
-                Ridge {stats.currentZone}/{stats.totalZones} ({stats.zoneClearedPct.toFixed(0)}%)
+      <div className={`relative z-30 flex items-start justify-between gap-3 ${modalOpen ? 'hidden' : ''}`}>
+        <div className="flex flex-col items-start gap-2">
+          {stats.isPlaying ? (
+            <div
+              style={{ fontSize: `${Math.round(12 * hudScale)}px` }}
+              className="pointer-events-auto flex max-w-full flex-wrap items-center gap-2 rounded-xl border border-amber-400/35 bg-stone-950/80 px-3 py-1.5 shadow-xl shadow-black/40 backdrop-blur-md"
+            >
+              <span className="font-black text-emerald-400">${stats.cash.toFixed(0)}</span>
+              <span className="text-stone-600">|</span>
+              <span className="flex items-center gap-1 font-semibold text-lime-300">
+                <Trees className="h-3.5 w-3.5 shrink-0" />
+                {stats.allZonesCleared
+                  ? 'All 15 Cleared!'
+                  : `Ridge ${stats.currentZone} • ${stats.zoneClearedPct.toFixed(0)}%`}
               </span>
-              {stats.pendingZoneUnlock && (
-                <span className="font-bold text-amber-300">
-                  Next: ${stats.zoneUnlockCost}
-                </span>
+              <span className="text-stone-600">|</span>
+              <span className={`font-semibold ${carryFull ? 'text-rose-400 animate-pulse' : 'text-amber-300'}`}>
+                {stats.carriedLogs}/{stats.carryCapacity} logs
+              </span>
+              {stats.riverLogsCount > 0 && (
+                <>
+                  <span className="text-stone-600">|</span>
+                  <span className="flex items-center gap-1 text-[11px] font-bold text-cyan-300">
+                    <Waves className="h-3 w-3" /> {stats.riverLogsCount}
+                  </span>
+                </>
+              )}
+              {stats.dominoCombo > 1 && (
+                <>
+                  <span className="text-stone-600">|</span>
+                  <span className="font-black text-orange-400">DOMINO x{stats.dominoCombo}</span>
+                </>
+              )}
+              {stats.feverMult > 1.01 && (
+                <>
+                  <span className="text-stone-600">|</span>
+                  <span className="font-black text-yellow-300">
+                    FEVER x{stats.feverMult.toFixed(2)}
+                  </span>
+                </>
               )}
             </div>
-          </div>
-        )}
+          ) : (
+            <div className="pointer-events-auto hidden w-64 rounded-2xl border border-amber-400/35 bg-stone-950/80 p-3 shadow-xl backdrop-blur-md sm:block sm:p-3.5">
+              <div className="flex items-baseline justify-between">
+                <div className="text-xl font-black tracking-tight text-emerald-400">
+                  ${stats.cash.toFixed(2)}
+                </div>
+                <div className="text-xs font-semibold text-amber-300">
+                  ${stats.effectiveLogValue.toFixed(2)}/log
+                </div>
+              </div>
+              <div className="mt-1.5 flex items-center justify-between text-[11px] text-stone-300">
+                <span>
+                  Ridge {stats.currentZone}/{stats.totalZones} ({stats.zoneClearedPct.toFixed(0)}%)
+                </span>
+                {stats.pendingZoneUnlock && (
+                  <span className="font-bold text-amber-300">
+                    Next: ${stats.zoneUnlockCost}
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
 
-        <div className="pointer-events-auto ml-auto flex flex-wrap items-start justify-end gap-1.5">
+          {/* Active Timber Contract & Hazard Alerts (docked safely beneath left resource pill) */}
+          {stats.isPlaying && (
+            <div className="pointer-events-none flex flex-col gap-1.5">
+              {stats.activeContract && (
+                <div className="w-60 rounded-xl border border-amber-400/45 bg-stone-950/80 px-3 py-2 shadow-xl backdrop-blur-md">
+                  <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                    <span>Contract • +${stats.activeContract.rewardCash}</span>
+                    <span className="rounded bg-stone-900 px-1.5 py-0.5 text-stone-200">
+                      {Math.ceil(stats.activeContract.timeRemaining)}s
+                    </span>
+                  </div>
+                  <div className="mt-0.5 text-xs font-semibold text-stone-100">
+                    {stats.activeContract.title}
+                  </div>
+                  <div className="mt-1 flex items-center gap-2">
+                    <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-stone-800">
+                      <div
+                        className="h-full rounded-full bg-amber-400 transition-all"
+                        style={{
+                          width: `${Math.min(
+                            100,
+                            (stats.activeContract.progress / Math.max(1, stats.activeContract.target)) * 100,
+                          )}%`,
+                        }}
+                      />
+                    </div>
+                    <span className="text-[10px] font-bold text-amber-200">
+                      {stats.activeContract.progress}/{stats.activeContract.target}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {stats.activeLogjams > 0 && (
+                <div className="w-fit rounded-lg border border-orange-400/60 bg-orange-950/85 px-2.5 py-1 text-[11px] font-bold text-orange-200 shadow-lg backdrop-blur-md">
+                  LOGJAM IN RAPIDS ({stats.activeLogjams}) — Chop Boulder!
+                </div>
+              )}
+
+              {stats.bearNearbyDistance !== null && (
+                <div className="w-fit animate-pulse rounded-lg border border-rose-500/70 bg-rose-950/85 px-2.5 py-1 text-[11px] font-bold text-rose-200 shadow-lg backdrop-blur-md">
+                  GRIZZLY NEARBY ({stats.bearNearbyDistance.toFixed(1)}m) — Swing to Repel!
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="pointer-events-auto ml-auto flex flex-wrap items-center justify-end gap-1.5">
           {stats.isPlaying && (
             <>
               <button
@@ -176,127 +225,101 @@ export const HUD: React.FC<HUDProps> = ({
                 }
                 title="Cycle POV (V)"
                 aria-label="Cycle camera point of view"
-                className="flex min-h-[38px] items-center gap-1 rounded-full border border-stone-700/70 bg-stone-950/70 px-2.5 py-1.5 text-[11px] font-bold text-amber-300 shadow-lg backdrop-blur-md sm:hidden"
+                className="flex min-h-[38px] items-center gap-1 rounded-xl border border-stone-700/80 bg-stone-950/80 px-2.5 py-1.5 text-[11px] font-bold text-amber-300 shadow-lg backdrop-blur-md sm:hidden"
               >
                 <Eye className="h-3.5 w-3.5" />
                 {stats.povMode === 'first' ? '1st' : stats.povMode === 'second' ? '2nd' : '3rd'}
               </button>
 
-              <div className="hidden flex-col items-center sm:flex">
-                <div className="flex items-center gap-1 rounded-full border border-stone-700/70 bg-stone-950/70 px-1.5 py-1 shadow-lg backdrop-blur-md">
-                  <Eye className="mx-1 h-3.5 w-3.5 text-amber-400" />
-                  {(
-                    [
-                      { id: 'first', label: '1st', key: '1' },
-                      { id: 'second', label: '2nd', key: '2' },
-                      { id: 'third', label: '3rd', key: '3' },
-                    ] as { id: PovMode; label: string; key: string }[]
-                  ).map((opt) => (
-                    <button
-                      type="button"
-                      key={opt.id}
-                      onClick={() => onSetPov(opt.id)}
-                      aria-pressed={stats.povMode === opt.id}
-                      className={`rounded-full px-2 py-1 text-[11px] font-bold transition ${
-                        stats.povMode === opt.id
-                          ? 'bg-amber-500 text-stone-950'
-                          : 'text-stone-300 hover:bg-stone-800'
-                      }`}
-                    >
-                      {opt.label} [{opt.key}]
-                    </button>
-                  ))}
-                </div>
+              <div className="hidden items-center gap-1 rounded-xl border border-stone-700/80 bg-stone-950/80 px-1.5 py-1 shadow-lg backdrop-blur-md sm:flex">
+                <Eye className="mx-1 h-3.5 w-3.5 text-amber-400" />
+                {(
+                  [
+                    { id: 'first', label: '1st', key: '1' },
+                    { id: 'second', label: '2nd', key: '2' },
+                    { id: 'third', label: '3rd', key: '3' },
+                  ] as { id: PovMode; label: string; key: string }[]
+                ).map((opt) => (
+                  <button
+                    type="button"
+                    key={opt.id}
+                    onClick={() => onSetPov(opt.id)}
+                    aria-pressed={stats.povMode === opt.id}
+                    className={`rounded-lg px-2 py-1 text-[11px] font-bold transition ${
+                      stats.povMode === opt.id
+                        ? 'bg-amber-500 text-stone-950'
+                        : 'text-stone-300 hover:bg-stone-800'
+                    }`}
+                  >
+                    {opt.label} [{opt.key}]
+                  </button>
+                ))}
                 {!stats.isTouchDevice && (
-                  <span className="mt-0.5 rounded bg-stone-950/80 px-1.5 py-0.5 text-[9px] font-bold text-amber-300">
-                    [V] Cycle POV
+                  <span className="ml-0.5 rounded bg-stone-800/90 px-1.5 py-0.5 text-[9px] font-bold text-amber-300">
+                    V
                   </span>
                 )}
               </div>
             </>
           )}
 
-          <div className="flex flex-col items-center">
-            <button
-              type="button"
-              onClick={onCycleCharacter}
-              title={`Switch Character: ${CHARACTER_MAP[stats.characterId].name} (C)`}
-              aria-label={`Switch Character ${CHARACTER_MAP[stats.characterId].name} (C)`}
-              className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-full border border-stone-700/70 bg-stone-950/70 px-3 py-2 text-xs font-semibold text-stone-100 shadow-lg backdrop-blur-md hover:border-sky-400/60"
-            >
-              <User className="h-4 w-4 text-sky-400" />
-              <span className="hidden md:inline">{CHARACTER_MAP[stats.characterId].name}</span>
-            </button>
-            {!stats.isTouchDevice && (
-              <span className="mt-0.5 rounded bg-stone-950/80 px-1.5 py-0.5 text-[9px] font-bold text-stone-300">
-                [C]
-              </span>
-            )}
-          </div>
+          <button
+            type="button"
+            onClick={onCycleCharacter}
+            title={`Switch Character: ${CHARACTER_MAP[stats.characterId].name} (C)`}
+            aria-label={`Switch Character ${CHARACTER_MAP[stats.characterId].name} (C)`}
+            className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-stone-700/80 bg-stone-950/80 px-2.5 py-1.5 text-xs font-semibold text-stone-100 shadow-lg backdrop-blur-md hover:border-sky-400/60"
+          >
+            <User className="h-3.5 w-3.5 text-sky-400" />
+            <span className="hidden md:inline">{CHARACTER_MAP[stats.characterId].name}</span>
+            {!stats.isTouchDevice && <span className="text-[10px] font-bold text-stone-400">[C]</span>}
+          </button>
 
-          <div className="flex flex-col items-center">
-            <button
-              type="button"
-              onClick={onOpenShop}
-              title="Open Timber Shop (B)"
-              aria-label="Open Timber Shop (B)"
-              className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-full border border-stone-700/70 bg-stone-950/70 px-3 py-2 text-xs font-semibold text-stone-100 shadow-lg backdrop-blur-md hover:border-amber-400/60"
-            >
-              <ShoppingBag className="h-4 w-4 text-amber-400" />
-              <span className="hidden sm:inline">Shop</span>
-            </button>
-            {!stats.isTouchDevice && (
-              <span className="mt-0.5 rounded bg-stone-950/80 px-1.5 py-0.5 text-[9px] font-bold text-stone-300">
-                [B]
-              </span>
-            )}
-          </div>
+          <button
+            type="button"
+            onClick={onOpenShop}
+            title="Open Timber Shop (B)"
+            aria-label="Open Timber Shop (B)"
+            className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-stone-700/80 bg-stone-950/80 px-2.5 py-1.5 text-xs font-semibold text-stone-100 shadow-lg backdrop-blur-md hover:border-amber-400/60"
+          >
+            <ShoppingBag className="h-3.5 w-3.5 text-amber-400" />
+            <span className="hidden sm:inline">Shop</span>
+            {!stats.isTouchDevice && <span className="text-[10px] font-bold text-stone-400">[B]</span>}
+          </button>
 
-          <div className="flex flex-col items-center">
-            <button
-              type="button"
-              onClick={onOpenJournal}
-              title="Open Skills & Relics (J)"
-              aria-label="Open Skills and Relics (J)"
-              className="relative flex min-h-[40px] items-center justify-center gap-1.5 rounded-full border border-stone-700/70 bg-stone-950/70 px-3 py-2 text-xs font-semibold text-stone-100 shadow-lg backdrop-blur-md hover:border-amber-400/60"
-            >
-              <BookOpen className="h-4 w-4 text-lime-400" />
-              <span className="hidden sm:inline">Skills</span>
-              {stats.skillPoints > 0 && (
-                <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-amber-400 text-[10px] font-black text-stone-950">
-                  {stats.skillPoints}
-                </span>
-              )}
-            </button>
-            {!stats.isTouchDevice && (
-              <span className="mt-0.5 rounded bg-stone-950/80 px-1.5 py-0.5 text-[9px] font-bold text-stone-300">
-                [J]
+          <button
+            type="button"
+            onClick={onOpenJournal}
+            title="Open Skills & Relics (J)"
+            aria-label="Open Skills and Relics (J)"
+            className="relative flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-stone-700/80 bg-stone-950/80 px-2.5 py-1.5 text-xs font-semibold text-stone-100 shadow-lg backdrop-blur-md hover:border-amber-400/60"
+          >
+            <BookOpen className="h-3.5 w-3.5 text-lime-400" />
+            <span className="hidden sm:inline">Skills</span>
+            {!stats.isTouchDevice && <span className="text-[10px] font-bold text-stone-400">[J]</span>}
+            {stats.skillPoints > 0 && (
+              <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-amber-400 text-[10px] font-black text-stone-950">
+                {stats.skillPoints}
               </span>
             )}
-          </div>
+          </button>
 
-          <div className="flex flex-col items-center">
-            <button
-              type="button"
-              onClick={onToggleMute}
-              aria-pressed={muted}
-              title={muted ? 'Unmute Sound (M)' : 'Mute Sound (M)'}
-              aria-label={muted ? 'Unmute Sound (M)' : 'Mute Sound (M)'}
-              className="flex min-h-[40px] items-center justify-center gap-1 rounded-full border border-stone-700/70 bg-stone-950/70 px-2.5 py-2 text-xs font-semibold text-stone-200 shadow-lg backdrop-blur-md hover:border-amber-400/60"
-            >
-              {muted ? (
-                <VolumeX className="h-4 w-4 text-rose-400" />
-              ) : (
-                <Volume2 className="h-4 w-4 text-emerald-400" />
-              )}
-              <span className="hidden md:inline">{muted ? 'Muted' : 'Sound'}</span>
-            </button>
-            {!stats.isTouchDevice && (
-              <span className="mt-0.5 rounded bg-stone-950/80 px-1.5 py-0.5 text-[9px] font-bold text-stone-300">
-                [M]
-              </span>
+          <button
+            type="button"
+            onClick={onToggleMute}
+            aria-pressed={muted}
+            title={muted ? 'Unmute Sound (M)' : 'Mute Sound (M)'}
+            aria-label={muted ? 'Unmute Sound (M)' : 'Mute Sound (M)'}
+            className="flex min-h-[38px] items-center justify-center gap-1 rounded-xl border border-stone-700/80 bg-stone-950/80 px-2.5 py-1.5 text-xs font-semibold text-stone-200 shadow-lg backdrop-blur-md hover:border-amber-400/60"
+          >
+            {muted ? (
+              <VolumeX className="h-3.5 w-3.5 text-rose-400" />
+            ) : (
+              <Volume2 className="h-3.5 w-3.5 text-emerald-400" />
             )}
-          </div>
+            <span className="hidden md:inline">{muted ? 'Muted' : 'Sound'}</span>
+            {!stats.isTouchDevice && <span className="text-[10px] font-bold text-stone-400">[M]</span>}
+          </button>
 
           {fullscreenSupported && (
             <button
@@ -304,7 +327,7 @@ export const HUD: React.FC<HUDProps> = ({
               onClick={onToggleFullscreen}
               title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
               aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
-              className="flex min-h-[40px] min-w-[40px] items-center justify-center gap-1 rounded-full border border-stone-700/70 bg-stone-950/70 px-2.5 py-2 text-xs font-semibold text-stone-200 shadow-lg backdrop-blur-md hover:border-amber-400/60"
+              className="flex min-h-[38px] min-w-[38px] items-center justify-center gap-1 rounded-xl border border-stone-700/80 bg-stone-950/80 px-2 py-1.5 text-xs font-semibold text-stone-200 shadow-lg backdrop-blur-md hover:border-amber-400/60"
             >
               {isFullscreen ? (
                 <Minimize2 className="h-4 w-4 text-amber-300" />
@@ -316,23 +339,17 @@ export const HUD: React.FC<HUDProps> = ({
           )}
 
           {stats.isPlaying && (
-            <div className="flex flex-col items-center">
-              <button
-                type="button"
-                onClick={onExitPlay}
-                title="Pause / Menu (Esc)"
-                aria-label="Pause game (Esc)"
-                className="flex min-h-[40px] items-center justify-center gap-1 rounded-full border border-stone-700/70 bg-stone-950/70 px-2.5 py-2 text-xs font-semibold text-stone-200 shadow-lg backdrop-blur-md hover:border-amber-400/60"
-              >
-                <Pause className="h-4 w-4" />
-                <span className="hidden md:inline">Menu</span>
-              </button>
-              {!stats.isTouchDevice && (
-                <span className="mt-0.5 rounded bg-stone-950/80 px-1.5 py-0.5 text-[9px] font-bold text-stone-300">
-                  [Esc]
-                </span>
-              )}
-            </div>
+            <button
+              type="button"
+              onClick={onExitPlay}
+              title="Pause / Menu (Esc)"
+              aria-label="Pause game (Esc)"
+              className="flex min-h-[38px] items-center justify-center gap-1 rounded-xl border border-stone-700/80 bg-stone-950/80 px-2.5 py-1.5 text-xs font-semibold text-stone-200 shadow-lg backdrop-blur-md hover:border-amber-400/60"
+            >
+              <Pause className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">Menu</span>
+              {!stats.isTouchDevice && <span className="text-[10px] font-bold text-stone-400">[Esc]</span>}
+            </button>
           )}
         </div>
       </div>
@@ -491,52 +508,7 @@ export const HUD: React.FC<HUDProps> = ({
         </div>
       )}
 
-      {/* Active Timber Contract & Hazard Alerts */}
-      {stats.isPlaying && !modalOpen && (
-        <div className="pointer-events-none fixed top-16 left-2.5 z-20 flex flex-col gap-1.5 sm:left-3">
-          {stats.activeContract && (
-            <div className="w-60 rounded-xl border border-amber-500/40 bg-stone-950/75 px-3 py-2 shadow-lg backdrop-blur-md">
-              <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-amber-300">
-                <span>Contract • +${stats.activeContract.rewardCash}</span>
-                <span className="text-stone-300">{Math.ceil(stats.activeContract.timeRemaining)}s</span>
-              </div>
-              <div className="mt-0.5 text-xs font-semibold text-stone-100">
-                {stats.activeContract.title}
-              </div>
-              <div className="mt-1 flex items-center gap-2">
-                <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-stone-800">
-                  <div
-                    className="h-full rounded-full bg-amber-400 transition-all"
-                    style={{
-                      width: `${Math.min(
-                        100,
-                        (stats.activeContract.progress / Math.max(1, stats.activeContract.target)) * 100,
-                      )}%`,
-                    }}
-                  />
-                </div>
-                <span className="text-[10px] font-bold text-amber-200">
-                  {stats.activeContract.progress}/{stats.activeContract.target}
-                </span>
-              </div>
-            </div>
-          )}
-
-          {stats.activeLogjams > 0 && (
-            <div className="w-fit rounded-lg border border-orange-400/60 bg-orange-950/80 px-2.5 py-1 text-[11px] font-bold text-orange-200 shadow-lg backdrop-blur-md">
-              LOGJAM IN RAPIDS ({stats.activeLogjams}) — Chop Boulder!
-            </div>
-          )}
-
-          {stats.bearNearbyDistance !== null && (
-            <div className="w-fit animate-pulse rounded-lg border border-rose-500/70 bg-rose-950/85 px-2.5 py-1 text-[11px] font-bold text-rose-200 shadow-lg backdrop-blur-md">
-              GRIZZLY NEARBY ({stats.bearNearbyDistance.toFixed(1)}m) — Swing to Repel!
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Active Play Stun Warning Banner */}
+      {/* Stun Warning Banner */}
       {stats.isPlaying && !modalOpen && stats.stunnedRemaining > 0 && (
         <div className="pointer-events-none fixed top-20 left-1/2 z-40 -translate-x-1/2">
           <div className="animate-bounce rounded-xl border border-rose-400/80 bg-rose-950/90 px-4 py-2 text-center shadow-2xl backdrop-blur-md">
