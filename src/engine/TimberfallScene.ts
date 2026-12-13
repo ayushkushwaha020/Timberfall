@@ -32,6 +32,7 @@ import {
   UpgradeId,
 } from '../types/game';
 import { BeaverCrew, CrewState } from './BeaverCrew';
+import { buildTimberToolRig } from './toolModels';
 import { GrizzlyHazard } from './wildlifeHazard';
 import {
   ForestField,
@@ -189,6 +190,12 @@ export class TimberfallScene {
   private skyMesh!: THREE.Mesh;
   private skyMat!: THREE.ShaderMaterial;
   private sunLight!: THREE.DirectionalLight;
+  private envRT: THREE.WebGLRenderTarget | null = null;
+  private fpToolGroup = new THREE.Group();
+  private fpSawChain: THREE.Group | null = null;
+  private fpSawRotor: THREE.Group | null = null;
+  private fpSwingPhase = 0;
+  private readonly _fpRestPos = new THREE.Vector3(0.38, -0.3, -0.42);
   private bestRunSec: number | null = null;
 
   // Shared tree assets + 3-zone render window
@@ -518,6 +525,7 @@ export class TimberfallScene {
 
     this.playerRig.setCharacter(this.characterId);
     this.playerRig.setTool(this.equippedTool);
+    this.rebuildFirstPersonTool();
     this.playerRig.root.position.copy(this.playerPos);
     this.scene.add(this.playerRig.root);
     this.scene.add(this.crew.root);
@@ -837,6 +845,7 @@ export class TimberfallScene {
     this.camLookSmooth.set(-8.5, 1.0, 6);
 
     this.playerRig.setTool(this.equippedTool);
+    this.rebuildFirstPersonTool();
     for (const { group, beacon } of this.relicMeshes.values()) {
       this.scene.remove(group, beacon);
       disposeObjectTree(group);
@@ -933,6 +942,31 @@ export class TimberfallScene {
     this.scene.add(sun);
     this.scene.add(sun.target);
     this.sunLight = sun;
+
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const envScene = new THREE.Scene();
+    const envSky = new THREE.Mesh(
+      new THREE.SphereGeometry(20, 16, 12),
+      new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        vertexShader: `varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+        fragmentShader: `
+          varying vec3 vP;
+          void main(){
+            vec3 sky = mix(vec3(0.86, 0.93, 0.99), vec3(0.26, 0.56, 0.9), clamp(vP.y * 1.4, 0.0, 1.0));
+            vec3 ground = vec3(0.16, 0.25, 0.14);
+            gl_FragColor = vec4(vP.y >= 0.0 ? sky : mix(vec3(0.55, 0.65, 0.5), ground, clamp(-vP.y * 2.0, 0.0, 1.0)), 1.0);
+          }
+        `,
+      }),
+    );
+    envScene.add(envSky);
+    this.envRT = pmrem.fromScene(envScene, 0.04);
+    this.scene.environment = this.envRT.texture;
+    this.scene.environmentIntensity = 0.72;
+    envSky.geometry.dispose();
+    (envSky.material as THREE.Material).dispose();
+    pmrem.dispose();
 
     // Forest floor with Hytale/Minecraft pixel-art grass, moss, wet riverbank & dappled sun-glint shader
     const groundGeo = new THREE.PlaneGeometry(860, 860, 1, 1);
@@ -1659,6 +1693,7 @@ export class TimberfallScene {
     if (this.unlockedTools.has(id)) {
       this.equippedTool = id;
       this.playerRig.setTool(id);
+      this.rebuildFirstPersonTool();
       soundEngine.playUpgrade();
       this.saveGame();
       this.emitStats();
@@ -1670,6 +1705,7 @@ export class TimberfallScene {
     this.unlockedTools.add(id);
     this.equippedTool = id;
     this.playerRig.setTool(id);
+    this.rebuildFirstPersonTool();
     soundEngine.playRelic();
     this.onToast({
       title: `Equipped ${def.name}!`,
@@ -2147,6 +2183,10 @@ export class TimberfallScene {
       disposeObjectTree(beacon);
     }
     this.relicMeshes.clear();
+    this.camera.remove(this.fpToolGroup);
+    disposeObjectTree(this.fpToolGroup);
+    this.envRT?.dispose();
+    this.envRT = null;
     this.playerRig.dispose();
     this.crew.dispose();
     for (const b of this.extraBeavers) b.dispose();
@@ -2209,6 +2249,62 @@ export class TimberfallScene {
     rOpts.firstPerson = this.povMode === 'first';
     rOpts.stunned = this.stunnedTimer > 0;
     this.playerRig.update(dt, elapsed, rOpts);
+
+    this.fpToolGroup.visible = this.povMode === 'first';
+    if (this.fpToolGroup.visible) {
+      const def = TOOL_MAP[this.equippedTool];
+      const activeInput =
+        (this.isChoppingInput ||
+          this.autoChop ||
+          this.keys.has('KeyE') ||
+          this.touchChopping) &&
+        active &&
+        this.stunnedTimer <= 0;
+      const swinging = this.isChoppingNow || activeInput;
+
+      if (this.fpSawChain && swinging) {
+        this.fpSawChain.position.z = Math.sin(elapsed * 48) * 0.02;
+      } else if (this.fpSawChain) {
+        this.fpSawChain.position.z = 0;
+      }
+      if (this.fpSawRotor) {
+        this.fpSawRotor.rotation.z += dt * (this.isChoppingNow ? 36 : activeInput ? 22 : 3.5);
+      }
+
+      if (swinging) {
+        this.fpSwingPhase += dt * (def.isMotorized ? 26 : 13);
+        if (def.isMotorized) {
+          const vib = this.isChoppingNow ? 0.014 : 0.006;
+          this.fpToolGroup.position.set(
+            this._fpRestPos.x + Math.sin(this.fpSwingPhase) * vib,
+            this._fpRestPos.y + Math.cos(this.fpSwingPhase * 1.3) * vib,
+            this._fpRestPos.z - (this.isChoppingNow ? 0.05 : 0.02),
+          );
+          this.fpToolGroup.rotation.set(
+            -0.06 + Math.sin(this.fpSwingPhase * 0.7) * 0.03,
+            0.12,
+            Math.sin(this.fpSwingPhase) * 0.04,
+          );
+        } else {
+          const swing = Math.sin(this.fpSwingPhase);
+          this.fpToolGroup.position.set(
+            this._fpRestPos.x - Math.max(0, swing) * 0.1,
+            this._fpRestPos.y + Math.cos(this.fpSwingPhase) * 0.04,
+            this._fpRestPos.z - Math.max(0, swing) * 0.08,
+          );
+          this.fpToolGroup.rotation.set(-swing * 0.58, 0.2 + swing * 0.15, swing * 0.24);
+        }
+      } else {
+        const a = 1 - Math.exp(-12 * dt);
+        const targetPosY = this._fpRestPos.y + Math.sin(elapsed * 2.1) * 0.008;
+        this.fpToolGroup.position.x += (this._fpRestPos.x - this.fpToolGroup.position.x) * a;
+        this.fpToolGroup.position.y += (targetPosY - this.fpToolGroup.position.y) * a;
+        this.fpToolGroup.position.z += (this._fpRestPos.z - this.fpToolGroup.position.z) * a;
+        this.fpToolGroup.rotation.x *= Math.exp(-12 * dt);
+        this.fpToolGroup.rotation.y += (0.14 - this.fpToolGroup.rotation.y) * a;
+        this.fpToolGroup.rotation.z *= Math.exp(-12 * dt);
+      }
+    }
 
     this.updateEnvironment(dt, elapsed);
     this.updateParticles(dt);
@@ -2534,6 +2630,32 @@ export class TimberfallScene {
         this.rollNewContract();
       }
     }
+  }
+
+  private rebuildFirstPersonTool() {
+    this.camera.remove(this.fpToolGroup);
+    disposeObjectTree(this.fpToolGroup);
+    this.fpToolGroup = new THREE.Group();
+    this.fpSawChain = null;
+    this.fpSawRotor = null;
+
+    const rig = buildTimberToolRig(this.equippedTool, 'first');
+    this.fpSawChain = rig.sawChain;
+    this.fpSawRotor = rig.sawRotor;
+    this.fpToolGroup.add(rig.group);
+
+    if (this.equippedTool === 'felling_axe') {
+      this._fpRestPos.set(0.38, -0.28, -0.34);
+    } else if (this.equippedTool === 'harvester_rig') {
+      this._fpRestPos.set(0.36, -0.3, -0.38);
+    } else {
+      this._fpRestPos.set(0.38, -0.3, -0.42);
+    }
+
+    this.fpToolGroup.position.copy(this._fpRestPos);
+    this.fpToolGroup.rotation.set(0, 0.14, 0);
+    this.fpToolGroup.visible = this.povMode === 'first';
+    this.camera.add(this.fpToolGroup);
   }
 
   private clearAllLogjams() {

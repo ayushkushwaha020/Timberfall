@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { CHARACTER_MAP, TOOL_MAP } from '../data/gameData';
+import { CHARACTER_MAP } from '../data/gameData';
 import { CharacterId, ToolId } from '../types/game';
+import { buildTimberToolRig } from './toolModels';
 import { RIVER_HALF_WIDTH, SAWMILL_INTERACT_RADIUS, SAWMILL_POS } from './forestField';
 import {
   createCobbleTexture,
@@ -31,7 +32,8 @@ export class LumberjackRig {
   private chopRing!: THREE.Mesh;
   private aimArrow!: THREE.Mesh;
   private toolGroup = new THREE.Group();
-  private sawChain: THREE.Object3D | null = null;
+  private sawChain: THREE.Group | null = null;
+  private sawRotor: THREE.Group | null = null;
   private swingPhase = 0;
   private flannelTex: THREE.CanvasTexture;
   private skinTex!: THREE.CanvasTexture;
@@ -295,7 +297,7 @@ export class LumberjackRig {
     rightSleeve.castShadow = true;
     const rightHand = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.18, 0.19), skinMat);
     rightHand.position.set(0, -0.48, -0.08);
-    this.toolGroup.position.set(0, -0.5, -0.18);
+    this.toolGroup.position.set(0, -0.49, -0.09);
     this.armRightPivot.add(rightSleeve, rightHand, this.toolGroup);
 
     // Stacked Carried Logs on Shoulder/Harness (individual stacked timber blocks)
@@ -343,70 +345,12 @@ export class LumberjackRig {
       this.toolGroup.remove(this.toolGroup.children[0]);
     }
     this.sawChain = null;
+    this.sawRotor = null;
 
-    const def = TOOL_MAP[toolId];
-    const handleMat = new THREE.MeshLambertMaterial({ color: 0x92400e });
-    const gripMat = new THREE.MeshLambertMaterial({ color: 0x292524 });
-    const bladeMat = new THREE.MeshPhongMaterial({
-      color: def.color,
-      shininess: 95,
-      specular: 0xf1f5f9,
-    });
-    const edgeMat = new THREE.MeshPhongMaterial({
-      color: 0xe2e8f0,
-      shininess: 120,
-      specular: 0xffffff,
-    });
-    const darkMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
-
-    if (!def.isMotorized) {
-      const len = toolId === 'hatchet' ? 0.68 : 1.05;
-      const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.09, len), handleMat);
-      shaft.position.set(0, 0, -len * 0.42);
-      const pommel = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, 0.09), gripMat);
-      pommel.position.set(0, -0.01, -0.02);
-      const collar = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.26, 0.18), darkMat);
-      collar.position.set(0, 0.02, -len * 0.84);
-      const head = new THREE.Mesh(
-        new THREE.BoxGeometry(0.08, toolId === 'felling_axe' ? 0.34 : 0.24, 0.22),
-        bladeMat,
-      );
-      head.position.set(0, -0.06, -len * 0.86);
-      const bit = new THREE.Mesh(
-        new THREE.BoxGeometry(0.04, toolId === 'felling_axe' ? 0.36 : 0.26, 0.08),
-        edgeMat,
-      );
-      bit.position.set(0, -0.08, -len * 0.96);
-      this.toolGroup.add(shaft, pommel, collar, head, bit);
-      if (toolId === 'felling_axe') {
-        // Double-bit back blade
-        const backBit = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.28, 0.14), edgeMat);
-        backBit.position.set(0, 0.08, -len * 0.84);
-        this.toolGroup.add(backBit);
-      }
-    } else {
-      const motor = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.26, 0.44), bladeMat);
-      motor.position.set(0, 0.02, -0.16);
-      const topHandle = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.06, 0.22), gripMat);
-      topHandle.position.set(0, 0.18, -0.14);
-      const vent = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.12, 0.14), darkMat);
-      vent.position.set(0, 0.02, -0.08);
-      const barLen = toolId === 'harvester_rig' ? 1.15 : toolId === 'twin_saw' ? 0.95 : 0.78;
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, barLen), darkMat);
-      bar.position.set(0, 0.02, -0.36 - barLen * 0.46);
-      const teeth = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.2, barLen * 0.94), edgeMat);
-      teeth.position.set(0, 0.02, -0.37 - barLen * 0.46);
-      this.toolGroup.add(motor, topHandle, vent, bar, teeth);
-
-      if (toolId === 'twin_saw' || toolId === 'harvester_rig') {
-        const bar2 = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, barLen), darkMat);
-        bar2.position.set(0.16, 0.02, -0.36 - barLen * 0.46);
-        const teeth2 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.2, barLen * 0.94), edgeMat);
-        teeth2.position.set(0.16, 0.02, -0.37 - barLen * 0.46);
-        this.toolGroup.add(bar2, teeth2);
-      }
-      this.sawChain = teeth;
-    }
+    const rig = buildTimberToolRig(toolId, 'third');
+    this.sawChain = rig.sawChain;
+    this.sawRotor = rig.sawRotor;
+    this.toolGroup.add(rig.group);
   }
 
   public update(
@@ -456,7 +400,12 @@ export class LumberjackRig {
     }
 
     if (this.sawChain && opts.isChopping && !isStunned) {
-      this.sawChain.position.y = 0.02 + Math.sin(elapsed * 48) * 0.015;
+      this.sawChain.position.z = Math.sin(elapsed * 48) * 0.024;
+    } else if (this.sawChain) {
+      this.sawChain.position.z = 0;
+    }
+    if (this.sawRotor) {
+      this.sawRotor.rotation.z += dt * (opts.isChopping && !isStunned ? 34 : 3.5);
     }
 
     // Show progressive stacked log meshes up to 4 visual layers

@@ -23,6 +23,7 @@ import {
   Waves,
   Zap,
 } from 'lucide-react';
+import { ToolIcon } from './ToolIcon';
 
 interface HUDProps {
   stats: GameStatsSnapshot;
@@ -625,16 +626,20 @@ export const HUD: React.FC<HUDProps> = ({
 
         {stats.isPlaying && !stats.isTouchDevice && (
           <div className="pointer-events-auto flex w-full max-w-[min(28rem,calc(100vw-1.5rem))] items-center gap-3 rounded-2xl border border-stone-700/50 bg-stone-950/70 px-3.5 py-2 shadow-xl backdrop-blur-md">
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5">
-                <span
-                  className="h-2 w-2 shrink-0 rounded-full"
-                  style={{ backgroundColor: tool.color }}
-                />
-                <span className="truncate text-xs font-bold text-stone-100">{tool.name}</span>
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+              <div
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border bg-stone-900/90 shadow-inner"
+                style={{ borderColor: `${tool.color}55` }}
+              >
+                <ToolIcon toolId={tool.id} className="h-6 w-6" />
               </div>
-              <div className="text-[10px] text-stone-400">
-                {stats.effectiveChopPower.toFixed(1)} pow • {stats.effectiveReach.toFixed(1)}m reach
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5">
+                  <span className="truncate text-xs font-bold text-stone-100">{tool.name}</span>
+                </div>
+                <div className="text-[10px] text-stone-400">
+                  {stats.effectiveChopPower.toFixed(1)} pow • {stats.effectiveReach.toFixed(1)}m reach
+                </div>
               </div>
             </div>
 

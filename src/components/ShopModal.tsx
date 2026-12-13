@@ -18,6 +18,7 @@ import {
   UpgradeId,
 } from '../types/game';
 import { Axe, Bot, Check, Factory, Lock, ShoppingBag, User, Wrench, X } from 'lucide-react';
+import { ToolIcon } from './ToolIcon';
 
 interface ShopModalProps {
   stats: GameStatsSnapshot;
@@ -151,21 +152,34 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                         : 'border-stone-800 bg-stone-900/60'
                     }`}
                   >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className="inline-block h-2.5 w-2.5 rounded-full"
-                          style={{ backgroundColor: t.color }}
-                        />
-                        <span className="font-semibold text-stone-100">{t.name}</span>
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div
+                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border bg-stone-950/85 shadow-inner"
+                        style={{ borderColor: `${t.color}55` }}
+                      >
+                        <ToolIcon toolId={t.id} className="h-8 w-8" />
                       </div>
-                      <p className="mt-0.5 text-xs text-stone-400">{t.tagline}</p>
-                      <div className="mt-1.5 flex flex-wrap gap-3 text-[11px] text-stone-300">
-                        <span>{t.chopPower.toFixed(1)} pow</span>
-                        <span>•</span>
-                        <span>{t.chopRadius.toFixed(1)}m reach</span>
-                        <span>•</span>
-                        <span>{t.moveSpeed.toFixed(1)} m/s</span>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-stone-100">{t.name}</span>
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                              t.isMotorized
+                                ? 'bg-orange-500/15 text-orange-300'
+                                : 'bg-amber-500/10 text-amber-300/90'
+                            }`}
+                          >
+                            {t.isMotorized ? 'Motorized' : 'Manual'}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-xs text-stone-400">{t.tagline}</p>
+                        <div className="mt-1.5 flex flex-wrap gap-3 text-[11px] text-stone-300">
+                          <span>{t.chopPower.toFixed(1)} pow</span>
+                          <span>•</span>
+                          <span>{t.chopRadius.toFixed(1)}m reach</span>
+                          <span>•</span>
+                          <span>{t.moveSpeed.toFixed(1)} m/s</span>
+                        </div>
                       </div>
                     </div>
                     <button
