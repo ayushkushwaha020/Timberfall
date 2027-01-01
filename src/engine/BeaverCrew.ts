@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SAWMILL_POS } from './forestField';
+import { applyRobloxPlasticShader, createRobloxFaceTexture, createRobloxPartGeometry } from './robloxGraphics';
 
 export type CrewState = 'idle' | 'to_fallen_log' | 'to_mill' | 'sorting_bonus';
 
@@ -28,47 +29,50 @@ export class BeaverCrew {
   }
 
   private buildMesh() {
-    const furMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.78 });
-    const bellyMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.72 });
-    const tailMat = new THREE.MeshStandardMaterial({ color: 0x292524, roughness: 0.86 });
-    const hatMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.25, roughness: 0.35 });
+    const furMat = new THREE.MeshStandardMaterial({ color: 0x854d0e, roughness: 0.44 });
+    applyRobloxPlasticShader(furMat, { rimStrength: 0.25, studsStrength: 0.4, studScale: 2.8 });
+    const bellyMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.4 });
+    const tailMat = new THREE.MeshStandardMaterial({ color: 0x292524, roughness: 0.52 });
+    const hatMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.2, roughness: 0.28 });
     const lampMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
-    const logMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.82 });
+    const logMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.5 });
 
-    // Sculpted organic beaver torso & muzzle
-    const body = new THREE.Mesh(new THREE.SphereGeometry(0.36, 12, 10), furMat);
-    body.scale.set(0.95, 0.75, 1.38);
+    // Authentic Roblox Simulator Pet / Helper Beaver (chamfered brick parts + studs)
+    const body = new THREE.Mesh(createRobloxPartGeometry(0.66, 0.44, 0.86, 0.045), furMat);
     body.position.y = 0.3;
     body.castShadow = true;
     this.root.add(body);
 
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), bellyMat);
-    head.scale.set(1.02, 0.9, 1.05);
-    head.position.set(0, 0.42, -0.46);
+    const head = new THREE.Mesh(createRobloxPartGeometry(0.5, 0.42, 0.44, 0.045), bellyMat);
+    head.position.set(0, 0.44, -0.46);
     head.castShadow = true;
-    const snout = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), bellyMat);
-    snout.position.set(0, 0.37, -0.66);
-    const teeth = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.04), new THREE.MeshBasicMaterial({ color: 0xf8fafc }));
-    teeth.position.set(0, 0.32, -0.71);
-    for (const ex of [-0.14, 0.14]) {
-      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 6), furMat);
-      ear.position.set(ex, 0.56, -0.4);
+    const facePlate = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.36, 0.3),
+      new THREE.MeshBasicMaterial({ map: createRobloxFaceTexture('smile'), transparent: true }),
+    );
+    facePlate.rotation.y = Math.PI;
+    facePlate.position.set(0, 0.46, -0.685);
+    const snout = new THREE.Mesh(createRobloxPartGeometry(0.24, 0.14, 0.12, 0.02), bellyMat);
+    snout.position.set(0, 0.36, -0.71);
+    const teeth = new THREE.Mesh(createRobloxPartGeometry(0.11, 0.08, 0.04, 0.008), new THREE.MeshBasicMaterial({ color: 0xf8fafc }));
+    teeth.position.set(0, 0.3, -0.76);
+    for (const ex of [-0.17, 0.17]) {
+      const ear = new THREE.Mesh(createRobloxPartGeometry(0.12, 0.11, 0.09, 0.02), furMat);
+      ear.position.set(ex, 0.65, -0.4);
       this.root.add(ear);
     }
-    this.root.add(head, snout, teeth);
+    this.root.add(head, facePlate, snout, teeth);
 
-    // Helmet & Headlamp
-    const helmet = new THREE.Mesh(
-      new THREE.SphereGeometry(0.255, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
-      hatMat,
-    );
-    helmet.position.set(0, 0.45, -0.46);
-    const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.04, 8), lampMat);
-    lamp.rotation.x = Math.PI / 2;
-    lamp.position.set(0, 0.56, -0.68);
-    this.root.add(helmet, lamp);
+    // Roblox Hardhat & Headlamp
+    const helmet = new THREE.Mesh(createRobloxPartGeometry(0.54, 0.18, 0.5, 0.035), hatMat);
+    helmet.position.set(0, 0.67, -0.46);
+    const brim = new THREE.Mesh(createRobloxPartGeometry(0.54, 0.06, 0.16, 0.015), hatMat);
+    brim.position.set(0, 0.61, -0.72);
+    const lamp = new THREE.Mesh(createRobloxPartGeometry(0.12, 0.09, 0.06, 0.015), lampMat);
+    lamp.position.set(0, 0.69, -0.72);
+    this.root.add(helmet, brim, lamp);
 
-    // 4 Articulated Paddling Paws
+    // 4 Articulated Roblox Blocky Feet
     this.paws = [];
     for (const [px, pz] of [
       [-0.24, -0.26],
@@ -78,20 +82,18 @@ export class BeaverCrew {
     ] as const) {
       const pawP = new THREE.Group();
       pawP.position.set(px, 0.16, pz);
-      const foot = new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.12, 4, 6), tailMat);
-      foot.rotation.x = Math.PI / 2;
-      foot.position.set(0, -0.06, -0.04);
+      const foot = new THREE.Mesh(createRobloxPartGeometry(0.15, 0.12, 0.22, 0.02), tailMat);
+      foot.position.set(0, -0.06, -0.03);
       pawP.add(foot);
       this.root.add(pawP);
       this.paws.push(pawP);
     }
 
-    // Wide Paddle Tail Pivot
+    // Flat Studded Brick Paddle Tail
     this.tailMesh = new THREE.Group();
     this.tailMesh.position.set(0, 0.18, 0.44);
-    const paddle = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.12, 0.06, 10), tailMat);
-    paddle.scale.set(1.0, 1, 1.85);
-    paddle.position.set(0, 0, 0.28);
+    const paddle = new THREE.Mesh(createRobloxPartGeometry(0.32, 0.07, 0.52, 0.02), tailMat);
+    paddle.position.set(0, 0, 0.26);
     this.tailMesh.add(paddle);
     this.root.add(this.tailMesh);
 

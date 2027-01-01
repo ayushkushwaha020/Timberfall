@@ -14,7 +14,7 @@
 ---
 
 ## 2. Commit History & Count
-- **Total Commits:** `12`
+- **Total Commits:** `13`
 - **Recorded History:**
   1. `d9a3e50` | `2026-02-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: initialize Timberfall 3D lumberjack & river log-driving game` (`31` files, `10,388` insertions)
   2. `d08def2` | `2026-12-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `docs: record GitHub origin remote in agent.md`
@@ -27,7 +27,8 @@
   9. `2a2efbf` | `2026-12-07` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: fix beaver fallen-log pickup across whole valley + unlimited sequential beavers`
   10. `36ea706` | `2026-12-08` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `fix: repair river water shader, add canopy dithering, clean HUD layout & reserve beaver targets` | Fixed the river fragment shader `rXZ.z -> rXZ.y` compilation failure, upgraded sky clouds + river foam/glints, added GPU screen-door canopy dithering & Sawmill roof collision for 2nd/3rd POV, cleared Sawmill bridge tree spawns, docked Contract cards without overlapping `[V]`/POV pills, reserved multi-beaver log targets, fitted Skills tiers inside 800px viewports, and resumed active play cleanly after closing modals.
   11. `ff04885` | `2026-12-13` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: redesign all 5 logging tools with Roblox PBR textures, 1st-person viewmodel & SVG icons` | Added shared `src/engine/toolModels.ts` (`buildTimberToolRig`) with Roblox `SurfaceAppearance`-style procedural PBR albedo/bump/roughness maps and beveled `ExtrudeGeometry` heads for `Camp Hatchet`, `Double-Bit Felling Axe`, `Gas Chainsaw`, `Twin-Bar Ripper`, and `Timber Titan Saw`; added 1st-person viewmodel (`fpToolGroup`) with dynamic chops/rotor/chain motion and forest-sky `PMREMGenerator` IBL in `TimberfallScene.ts`; added `src/components/ToolIcon.tsx` to `ShopModal.tsx` & `HUD.tsx`.
-  12. `HEAD` (`feat: upgrade articulated 2-bone Lumberjack, organic Beavers, flowing scarf & cleave slash VFX`) | `2027-01-01` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Rebuilt `LumberjackRig` (`lumberProps.ts`) with sculpted non-boxy anatomy, 2-bone articulated shoulders/elbows/knees, waist-coil chop anticipation kinematics, 3-segment flowing scarf ribbon, and GLSL amber rim shader; rebuilt `BeaverCrew.ts` with organic sculpted fur bodies, incisors, headlamp helmets, articulated paddling paws & wide tail; added additive GLSL wood-cleave crescent slash trail VFX in `TimberfallScene.ts`.
+  12. `b351ac1` | `2027-01-01` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: upgrade articulated 2-bone Lumberjack, organic Beavers, flowing scarf & cleave slash VFX` | Upgraded `LumberjackRig`, `BeaverCrew`, and cleave slash VFX in `TimberfallScene.ts`.
+  13. `HEAD` (`feat: apply authentic Roblox Studio R15/studs/plastic shader graphics via REA extraction`) | `2027-01-01` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Added `src/engine/robloxGraphics.ts` calibrated via REA extraction of Roblox Studio (`DefaultUnifiedPlasticFS`, `studs.dds`, `morpherEditorR15.rbxmx`, `face.png`), upgrading `LumberjackRig` (`lumberProps.ts`) to beveled R15 limbs & `MeshType=0` head with classic Roblox decal, `BeaverCrew.ts` to studded Roblox Pet beavers (with headless Node `DataTexture` fallback for Vitest), and baseplate studs onto `TimberfallScene.ts` terrain.
 
 ---
 

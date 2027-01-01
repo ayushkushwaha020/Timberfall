@@ -1010,8 +1010,14 @@ export class TimberfallScene {
     const groundGeo = new THREE.PlaneGeometry(860, 860, 1, 1);
     groundGeo.rotateX(-Math.PI / 2);
     this.grassTex = createForestGrassTexture();
-    const groundMat = new THREE.MeshLambertMaterial({ color: 0xffffff, map: this.grassTex });
-    groundMat.customProgramCacheKey = () => 'tf-forest-ground-v2';
+    const grassMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: this.grassTex,
+      roughness: 0.48,
+      metalness: 0.04,
+    });
+    const groundMat = grassMat;
+    groundMat.customProgramCacheKey = () => 'tf-forest-ground-rbx-v3';
     groundMat.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = this.windUniforms.uTime;
       shader.vertexShader = shader.vertexShader
@@ -1041,6 +1047,10 @@ export class TimberfallScene {
           vec3 lushMoss = gl_FragColor.rgb * 1.18 + vec3(0.02, 0.05, 0.01);
           vec3 richSoil = gl_FragColor.rgb * 0.78 + vec3(0.05, 0.03, 0.01);
           gl_FragColor.rgb = mix(richSoil, lushMoss, moss);
+          // Crisp Roblox Baseplate Stud Grid across forest meadow
+          vec2 stCell = fract(gXZ * 0.72) - 0.5;
+          float stR = smoothstep(0.29, 0.22, length(stCell));
+          gl_FragColor.rgb *= 1.0 + stR * 0.08 - smoothstep(0.32, 0.28, length(stCell)) * (1.0 - stR) * 0.07;
           float bankMask = 1.0 - smoothstep(4.2, 6.2, abs(gXZ.x));
           gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.24, 0.16, 0.09), bankMask * 0.72);
           float dapple = smoothstep(0.3, 0.9, sin(gXZ.x * 0.42 + uTime * 0.35) * cos(gXZ.y * 0.42 - uTime * 0.28));
