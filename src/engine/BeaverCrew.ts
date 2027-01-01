@@ -13,7 +13,8 @@ export class BeaverCrew {
   private bonusDwell = 0;
 
   private logBundleMesh!: THREE.Mesh;
-  private tailMesh!: THREE.Mesh;
+  private tailMesh!: THREE.Group;
+  private paws: THREE.Group[] = [];
   private pos = new THREE.Vector3(SAWMILL_POS.x + 2.6, 0, SAWMILL_POS.z - 2.2);
   private readonly millTarget = new THREE.Vector3(SAWMILL_POS.x + 2.4, 0, SAWMILL_POS.z - 2.0);
   private readonly fallenLogTarget = new THREE.Vector3();
@@ -27,33 +28,76 @@ export class BeaverCrew {
   }
 
   private buildMesh() {
-    const furMat = new THREE.MeshLambertMaterial({ color: 0x78350f });
-    const bellyMat = new THREE.MeshLambertMaterial({ color: 0xb45309 });
-    const tailMat = new THREE.MeshLambertMaterial({ color: 0x292524 });
-    const hatMat = new THREE.MeshLambertMaterial({ color: 0xfacc15 });
-    const logMat = new THREE.MeshLambertMaterial({ color: 0x92400e });
+    const furMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.78 });
+    const bellyMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.72 });
+    const tailMat = new THREE.MeshStandardMaterial({ color: 0x292524, roughness: 0.86 });
+    const hatMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.25, roughness: 0.35 });
+    const lampMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+    const logMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.82 });
 
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.44, 0.9), furMat);
-    body.position.y = 0.24;
+    // Sculpted organic beaver torso & muzzle
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.36, 12, 10), furMat);
+    body.scale.set(0.95, 0.75, 1.38);
+    body.position.y = 0.3;
     body.castShadow = true;
     this.root.add(body);
 
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.36, 0.42), bellyMat);
-    head.position.set(0, 0.38, -0.52);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), bellyMat);
+    head.scale.set(1.02, 0.9, 1.05);
+    head.position.set(0, 0.42, -0.46);
     head.castShadow = true;
-    this.root.add(head);
+    const snout = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), bellyMat);
+    snout.position.set(0, 0.37, -0.66);
+    const teeth = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.04), new THREE.MeshBasicMaterial({ color: 0xf8fafc }));
+    teeth.position.set(0, 0.32, -0.71);
+    for (const ex of [-0.14, 0.14]) {
+      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 6), furMat);
+      ear.position.set(ex, 0.56, -0.4);
+      this.root.add(ear);
+    }
+    this.root.add(head, snout, teeth);
 
-    const helmet = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.14, 0.46), hatMat);
-    helmet.position.set(0, 0.58, -0.52);
-    this.root.add(helmet);
+    // Helmet & Headlamp
+    const helmet = new THREE.Mesh(
+      new THREE.SphereGeometry(0.255, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
+      hatMat,
+    );
+    helmet.position.set(0, 0.45, -0.46);
+    const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.04, 8), lampMat);
+    lamp.rotation.x = Math.PI / 2;
+    lamp.position.set(0, 0.56, -0.68);
+    this.root.add(helmet, lamp);
 
-    this.tailMesh = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.08, 0.52), tailMat);
-    this.tailMesh.position.set(0, 0.14, 0.62);
+    // 4 Articulated Paddling Paws
+    this.paws = [];
+    for (const [px, pz] of [
+      [-0.24, -0.26],
+      [0.24, -0.26],
+      [-0.24, 0.24],
+      [0.24, 0.24],
+    ] as const) {
+      const pawP = new THREE.Group();
+      pawP.position.set(px, 0.16, pz);
+      const foot = new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.12, 4, 6), tailMat);
+      foot.rotation.x = Math.PI / 2;
+      foot.position.set(0, -0.06, -0.04);
+      pawP.add(foot);
+      this.root.add(pawP);
+      this.paws.push(pawP);
+    }
+
+    // Wide Paddle Tail Pivot
+    this.tailMesh = new THREE.Group();
+    this.tailMesh.position.set(0, 0.18, 0.44);
+    const paddle = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.12, 0.06, 10), tailMat);
+    paddle.scale.set(1.0, 1, 1.85);
+    paddle.position.set(0, 0, 0.28);
+    this.tailMesh.add(paddle);
     this.root.add(this.tailMesh);
 
     this.logBundleMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 1.1, 8), logMat);
     this.logBundleMesh.rotation.z = Math.PI / 2;
-    this.logBundleMesh.position.set(0, 0.56, -0.05);
+    this.logBundleMesh.position.set(0, 0.62, -0.05);
     this.logBundleMesh.visible = false;
     this.root.add(this.logBundleMesh);
   }
@@ -130,7 +174,10 @@ export class BeaverCrew {
     this.root.visible = opts.enabled;
     if (!opts.enabled) return;
 
-    this.tailMesh.rotation.x = Math.sin(elapsed * 9) * 0.2;
+    this.tailMesh.rotation.x = Math.sin(elapsed * 9) * 0.24;
+    for (let p = 0; p < this.paws.length; p++) {
+      this.paws[p].rotation.x = Math.sin(elapsed * 12 + (p % 2 === 0 ? 0 : Math.PI)) * 0.55;
+    }
     this.logBundleMesh.visible = this.carryLogs > 0;
 
     if (this.state === 'idle') {

@@ -312,6 +312,8 @@ export class TimberfallScene {
   private logjams: RiverLogjam[] = [];
   private logjamGroup = new THREE.Group();
   private targetLockRing!: THREE.Mesh;
+  private slashArc!: THREE.Mesh;
+  private slashFlash = 0;
   private currentTargetTree: TargetTreeInfo | null = null;
   private activeContract: ActiveContractState | null = null;
   private contractCooldown = 3.0;
@@ -549,6 +551,42 @@ export class TimberfallScene {
     this.targetLockRing.position.y = 0.08;
     this.targetLockRing.visible = false;
     this.scene.add(this.targetLockRing);
+
+    const slashGeo = new THREE.RingGeometry(0.45, 1.25, 32, 1, 0, Math.PI * 1.45);
+    slashGeo.rotateX(-Math.PI / 2);
+    this.slashArc = new THREE.Mesh(
+      slashGeo,
+      new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        uniforms: {
+          uColor: { value: new THREE.Color(0xfbbf24) },
+          uOpacity: { value: 0 },
+        },
+        vertexShader: `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 uColor;
+          uniform float uOpacity;
+          varying vec2 vUv;
+          void main() {
+            float radial = smoothstep(0.0, 0.65, vUv.y) * smoothstep(1.0, 0.45, vUv.y);
+            float tipFade = smoothstep(0.0, 0.25, vUv.x) * smoothstep(1.0, 0.72, vUv.x);
+            vec3 col = mix(uColor, vec3(1.0), pow(radial, 1.6) * 0.55);
+            gl_FragColor = vec4(col, radial * tipFade * uOpacity);
+          }
+        `,
+      }),
+    );
+    this.slashArc.position.y = 1.05;
+    this.scene.add(this.slashArc);
 
     this.envProps.updateYardTier(
       this.sawmillUpgrades.sorterChute,
@@ -2667,6 +2705,13 @@ export class TimberfallScene {
   }
 
   private updateChopping(dt: number) {
+    this.slashFlash = Math.max(0, this.slashFlash - dt * 5.2);
+    const sMat = this.slashArc.material as THREE.ShaderMaterial;
+    if (sMat.uniforms?.uOpacity) {
+      sMat.uniforms.uOpacity.value = this.slashFlash;
+      sMat.uniforms.uColor.value.set(TOOL_MAP[this.equippedTool].color);
+    }
+
     if (this.stunnedTimer > 0) {
       this.isChoppingNow = false;
       return;
@@ -2701,6 +2746,16 @@ export class TimberfallScene {
     if (damageDone > 0) {
       this.isChoppingNow = true;
       soundEngine.playChopTick(TOOL_MAP[this.equippedTool].isMotorized);
+      if (this.slashFlash < 0.35) {
+        this.slashFlash = 0.9;
+        this.slashArc.position.set(
+          this.playerPos.x + aimX * 1.15,
+          1.05,
+          this.playerPos.z + aimZ * 1.15,
+        );
+        this.slashArc.rotation.set(0.18, this.playerYaw + (Math.random() - 0.5) * 0.6, 0.28);
+        this.slashArc.scale.setScalar(Math.max(0.8, reach * 0.55));
+      }
 
       if (primaryHit) {
         this.currentTargetTree = {
